@@ -7,7 +7,7 @@ const gaussian=random=>Math.sqrt(-2*Math.log(Math.max(.00001,random())))*Math.co
 const linear=Array.from({length:256},(_,v)=>v<=10?v/3294.6:((v/255+.055)/1.055)**2.4);
 
 export function createCosmicVolume(random,resolution,compact=false){
-  const group=new THREE.Group();group.name='spatial-stellar-density-and-absorbing-dust';
+  const group=new THREE.Group();group.name='spatial-particle-galaxy';group.userData.renderMode='particle-cloud';
   let disposed=false,loaded=false,worker=null,workerTimer=0,currentResolution=resolution;
   const initial=buildGalaxyDensity({dimensions:[32,16,32]});
   const optics=createVolumeOptics(group,initial,{compact}),fields=[];
@@ -21,8 +21,7 @@ export function createCosmicVolume(random,resolution,compact=false){
     for(let i=0;i<count;i++){
       let x,y,z;
       if(kind==='bulge'){
-        const spread=Math.pow(random(),.65)*5.6;
-        x=gaussian(random)*spread*.8;y=gaussian(random)*spread*.43;z=gaussian(random)*spread*.72;
+        x=gaussian(random)*3.2;y=gaussian(random)*1.45;z=gaussian(random)*2.8;
       }else if(kind==='thick-disc'){
         const radius=Math.min(31,-Math.log(Math.max(.0001,random()))*8.2),a=random()*Math.PI*2;
         x=Math.cos(a)*radius;z=Math.sin(a)*radius;y=gaussian(random)*1.15;
@@ -33,7 +32,7 @@ export function createCosmicVolume(random,resolution,compact=false){
       pos.push(x,y,z);
       const c=warm.clone().lerp(neutral,kind==='bulge'?random()*.22:.42+random()*.5);
       col.push(c.r,c.g,c.b);size.push(.016+random()**10*.13);
-      alpha.push(kind==='halo'?.08+random()*.12:.09+random()*.25);
+      alpha.push(kind==='halo'?.06+random()*.1:.045+random()*.13);
     }
     addField(kind,pos,col,size,alpha);
   }
@@ -41,7 +40,7 @@ export function createCosmicVolume(random,resolution,compact=false){
   let finishReady;
   const ready=new Promise(resolve=>{finishReady=resolve;});
   const info=source=>({points:fields.reduce((s,f)=>s+f.geometry.attributes.position.count,0),volumeDimensions:group.userData.volumeDimensions||[64,32,64],
-    source,components:['bulge','thin-disc','spiral-arms','thick-disc','halo','volumetric-dust-absorption']});
+    source,renderMode:'particle-cloud',components:['bulge','thin-disc','spiral-arms','thick-disc','halo','volumetric-dust-absorption']});
   function complete(reference,source){
     if(disposed)return;
     const seed=Math.floor(random()*4294967296);
@@ -68,7 +67,7 @@ export function createCosmicVolume(random,resolution,compact=false){
       };
       worker.onerror=event=>{event.preventDefault();fallback(event.message||'Worker unavailable');};
       workerTimer=setTimeout(()=>fallback('Density generation timed out'),15000);
-      worker.postMessage({dimensions:compact?[128,48,128]:[256,64,224],reference,count:compact?28000:88000,seed});
+      worker.postMessage({dimensions:compact?[128,48,128]:[256,64,224],reference,count:compact?110000:360000,seed});
     }catch(error){fallback(error.message);}
   }
   new THREE.TextureLoader().load('./assets/cosmos/m101-optical.jpg',texture=>{

@@ -132,3 +132,5 @@
 #galaxy-workbench .gw-class-ornaments {margin-top:12px;}
 #galaxy-workbench .gw-class-ornaments summary {color:#c3bcad;font-size:11px;cursor:pointer;padding:7px 0;}
 #galaxy-workbench .gw-class-ornaments > div {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:6px;}
+
+#galaxy-workbench .gw-package-files{padding-left:18px;max-height:280px;overflow:auto}#galaxy-workbench .gw-package-files li{margin:8px 0}#galaxy-workbench .gw-package-files li span{display:block;color:var(--soft);font-size:11px}

@@ -1,0 +1,17 @@
+{
+  "name": "preqoder",
+  "version": "0.1.0",
+  "private": true,
+  "description": "银河永恒：以三维粒子星图管理 Skill、Prompt 和证据资料。",
+  "type": "module",
+  "engines": {"node": ">=22"},
+  "scripts": {
+    "start": "node scripts/serve.mjs",
+    "test": "node scripts/test.mjs",
+    "test:unit": "node scripts/test.mjs --unit",
+    "test:browser": "node scripts/test.mjs --browser",
+    "refresh": "node scripts/refresh-assets.mjs",
+    "check": "node scripts/check-release.mjs"
+  },
+  "devDependencies": {"playwright": "1.65.1"}
+}

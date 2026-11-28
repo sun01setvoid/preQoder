@@ -1,3 +1,4 @@
+import { indexPackageFiles, samePackage } from "./package-files.mjs";
 import { indexTaxonomy } from "./taxonomy.mjs";
 import { promptPathsFromIndex } from "./prompt-template.mjs";
 import { appendVersion, versionOf } from "./workspace.mjs";
@@ -179,7 +180,7 @@ async function promptIndex(files, rootName) {
   try {
     const links = promptPathsFromIndex(await readLocalText(readme));
     const paths = selected.map(file => file.webkitRelativePath.slice(prefix.length).normalize("NFC"));
-    const matched = new Set(paths.filter(path => links.has(path) && looksLike(path, "Prompt")));
+    const matched = new Set(paths.filter(path => links.has(path) && /\.(md|txt)$/i.test(path)));
     return matched.size ? matched : null;
   } catch {
     return null;
@@ -198,6 +199,7 @@ export async function reviewDirectory(workspace, files, options) {
   const group = options.group || "imports";
   if (!indexTaxonomy(workspace).nodes.has(group)) throw new Error("请选择有效的分类");
   const indexedPaths = kind === "Prompt" ? await promptIndex(files, rootName) : null;
+  const packageIndex=await indexPackageFiles(files,rootName,kind);
   const desiredLabel = String(options.label || "").trim() || rootName;
   let label = directory?.label || desiredLabel;
   for (let suffix = 2; !directory && workspace.directories.some(item => normalize(item.label) === normalize(label)); suffix++) {
@@ -215,8 +217,8 @@ export async function reviewDirectory(workspace, files, options) {
     seen.add(path);
     const prior = previous.get(path);
     const asset = prior && assets.get(prior.assetId);
-    if (parts.some(part => part.startsWith(".") || part.toLowerCase() === "node_modules") || !looksLike(path, kind)) {
-      rows.push({ path, status: "skip", detail: kind === "Skill" ? "只索引 SKILL.md" : "目录说明或其他类型" });
+    if (parts.some(part => part.startsWith(".") || part.toLowerCase() === "node_modules") || !packageIndex.entries.has(path)) {
+      rows.push({ path, status: "skip", indexed:indexedPaths?indexedPaths.has(path):undefined, detail: kind === "Skill" ? "包内支持文件或其他类型，只索引 SKILL.md" : "包内支持文件、目录说明或其他类型" });
       continue;
     }
     if (file.size > maxTextBytes || totalBytes + file.size > maxScanBytes) {
@@ -226,11 +228,14 @@ export async function reviewDirectory(workspace, files, options) {
     totalBytes += file.size;
     try {
       const fields = parseAssetFile(kind, path, await readLocalText(file));
-      const current = versionOf(asset);
-      const equal = current && fields.body === prior.body;
+      fields.package=packageIndex.packages.get(path);
+      const current = versionOf(asset),diskBody=fields.body;
+      const diskTextChanged=current&&fields.body!==prior.body;
+      const equal = current && !diskTextChanged && samePackage(fields.package,prior.package);
       const status = !current ? "new" : equal ? (asset.missing ? "returned" : "same") :
-        current.body !== prior.body && current.body !== fields.body ? "conflict" : "update";
-      rows.push({ path, status, fields, assetId: prior?.assetId, previousRevision: current?.number,
+        diskTextChanged&&current.body !== prior.body && current.body !== fields.body ? "conflict" : "update";
+      if(current&&!diskTextChanged)for(const key of ["body","name","title","description","summary","aliases","line"])fields[key]=current[key];
+      rows.push({ path, status, fields, diskBody, assetId: prior?.assetId, previousRevision: current?.number,
         indexed: indexedPaths?.has(path) });
     } catch (error) {
       rows.push({ path, status: "skip", detail: error.message });
@@ -280,7 +285,7 @@ export function applyDirectoryPlan(workspace, plan, selected = undefined) {
         source: { type: "directory", directoryId: directory.id, label: directory.label, path: row.path },
         versions: [{ ...row.fields, number: 1, references: [], createdAt: new Date().toISOString() }],
       });
-      entries.set(row.path, { assetId: id, path: row.path, body: row.fields.body });
+      entries.set(row.path, { assetId: id, path: row.path, body: row.diskBody ?? row.fields.body, package:row.fields.package });
       result.assetIds.push(id);
       result.added++;
     } else if (row.status === "missing") {
@@ -291,12 +296,12 @@ export function applyDirectoryPlan(workspace, plan, selected = undefined) {
       result.returned++;
     } else {
       const from = versionOf(existing).number;
-      if (versionOf(existing).body !== row.fields.body) {
+      if (versionOf(existing).body !== row.fields.body || !samePackage(versionOf(existing).package,row.fields.package)) {
         const newVersion = appendVersion(existing, row.fields);
         result.revisions.push({ assetId: existing.id, from, to: newVersion.number });
       }
       existing.missing = false;
-      entries.set(row.path, { assetId: existing.id, path: row.path, body: row.fields.body });
+      entries.set(row.path, { assetId: existing.id, path: row.path, body: row.diskBody ?? row.fields.body, package:row.fields.package });
       result.changed++;
     }
   }

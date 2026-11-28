@@ -1,3 +1,4 @@
+import { packageNotice } from "./package-files.mjs";
 import { normalize, searchAssets } from "./library.mjs";
 import { materialURL } from "./material-storage.mjs";
 import { referenceTo, versionOf } from "./workspace.mjs";
@@ -257,12 +258,14 @@ export function formatTaskCard(route, assets) {
     const version = asset && versionOf(asset, step.ref.revision);
     const identity = version ? `${asset.kind === "Skill" && version.name ? version.name : version.title}（${asset.kind} v${version.number}）` : "待补资产";
     const path = version && asset.source.path ? `\n- 来源：${asset.source.label} · ${asset.source.path}` : "";
+    const packageText=packageNotice(version?.package);
+    const support=packageText?"\n- "+packageText:"";
     const evidence = version?.references.map(reference => {
       const url = materialURL(reference.url);
       return `- ${reference.materialName ? reference.materialName + " · " : ""}${reference.label} · ${reference.text}${url ? ` · <${url}>` : ""}`;
     }).join("\n");
     const body = version?.body && (asset.kind === "Prompt" || asset.draft) ? "\n\n" + version.body : "";
-    return `### ${indexInRoute + 1}. ${step.title} — ${identity}\n- 输入：${step.input}\n- 输出：${step.output}\n- 理由：${step.reason}${path}${body}${evidence ? "\n\n原文证据\n" + evidence : ""}`;
+    return `### ${indexInRoute + 1}. ${step.title} — ${identity}\n- 输入：${step.input}\n- 输出：${step.output}\n- 理由：${step.reason}${path}${support}${body}${evidence ? "\n\n原文证据\n" + evidence : ""}`;
   }).join("\n\n");
   return `# ${route.title}\n\n${route.task}${constraints}\n\n## 候选步骤\n\n${steps}\n\n使用前在目标宿主核对 Skill 的可用状态。`;
 }

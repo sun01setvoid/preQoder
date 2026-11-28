@@ -55,7 +55,20 @@ function markActivityViewed() {
   }
 }
 
+function setPresentation(enabled) {
+  root.dataset.presentation=String(enabled);
+  const control=root.querySelector('[data-action="toggle-presentation"]');
+  control.setAttribute('aria-pressed',String(enabled));
+  control.setAttribute('aria-label',enabled?'返回工作台':'沉浸星图');control.title=enabled?'返回工作台':'沉浸星图';
+  control.querySelector('span').textContent=enabled?'返回工作台':'沉浸星图';
+  if(enabled)control.focus({preventScroll:true});
+  if(enabled) { state.mode='browse';state.query='';query.value=''; }
+  render();
+  say(enabled?'沉浸星图。可继续展开分类，按 Escape 返回工作台。':'已返回工作台');
+}
+
 function activate(mode, focus = false) {
+  if(mode!=="browse"&&root.dataset.presentation==="true")setPresentation(false);
   if (state.mode !== mode) {
     state.limit = 10;
     state.actionError = "";
@@ -374,6 +387,7 @@ const handlers = {
   "home": () => navigateMap("root"),
   "breadcrumb": value => navigateMap(state.trail[Number(value) - 1] || "root"),
   "show-group-list": value => {
+    if(root.dataset.presentation==="true")setPresentation(false);
     navigateMap(value);
     panel.querySelector(".gw-list button")?.focus({ preventScroll: true });
   },
@@ -549,6 +563,7 @@ const handlers = {
 root.addEventListener("click", event => {
   const button = event.target.closest("button");
   if (!button || button.disabled || state.busy || state.storage === "loading") return;
+  if(button.dataset.action==="toggle-presentation"){setPresentation(root.dataset.presentation!=="true");return;}
   if (button.dataset.mode) activate(button.dataset.mode, true);
   else if (button.dataset.action) handlers[button.dataset.action]?.(button.dataset.value, button);
 });
@@ -612,10 +627,13 @@ document.addEventListener("keydown", event => {
   if (event.isComposing) return;
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
     event.preventDefault();
+    if(root.dataset.presentation==="true")setPresentation(false);
     query.focus();
     return;
   }
+  if(event.key==="Escape"&&root.dataset.presentation==="true"&&!state.busy){event.preventDefault();setPresentation(false);root.querySelector('[data-action="toggle-presentation"]').focus();return;}
   if (event.key !== "Escape" || !root.contains(document.activeElement) || state.busy) return;
+  
   if (state.picker && state.mode === "route") {
     const step = state.picker.id;
     state.picker = null;
@@ -766,4 +784,4 @@ panel.addEventListener("drop", event => {
   if (!state.busy) readBatch(Array.from(event.dataTransfer.files));
 });
 
-void reopenWorkspace();
+void reopenWorkspace().then(()=>{if(new URLSearchParams(location.search).get("view")==="galaxy")setPresentation(true);});

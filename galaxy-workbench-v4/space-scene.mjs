@@ -107,7 +107,7 @@ export function createSpaceScene(stage) {
   cosmos.ready.then(info => {
     if(disposed||info.cancelled)return;
     stage.dataset.structure = "complete";
-    stage.dataset.galaxyMedium = "volume";
+    stage.dataset.galaxyMedium = "particles";
     stage.dataset.stellarPoints = String(info.points);
     update();
   }).catch(() => {if(!disposed){stage.dataset.structure = "partial";update();}});
@@ -162,7 +162,9 @@ export function createSpaceScene(stage) {
   }
 
   function size() {
-    if (width === stage.clientWidth && height === stage.clientHeight) return;
+    const safeWidth = stage.querySelector(".gw-marks").clientWidth;
+    if (width === stage.clientWidth && height === stage.clientHeight && Number(canvas.dataset.safeWidth)===safeWidth) return;
+    canvas.dataset.safeWidth=String(safeWidth);
     width = stage.clientWidth;
     height = stage.clientHeight;
     if (!width || !height) return;
@@ -171,7 +173,6 @@ export function createSpaceScene(stage) {
     camera.updateProjectionMatrix();
     referenceCamera.aspect = width / height;
     referenceCamera.updateProjectionMatrix();
-    const safeWidth = stage.querySelector(".gw-marks").clientWidth;
     const offset = (width - safeWidth) / 2;
     camera.setViewOffset(width, height, offset, 0, width, height);
     referenceCamera.setViewOffset(width, height, offset, 0, width, height);

@@ -1,5 +1,4 @@
 import * as THREE from './vendor/three/three.module.js';
-import {galaxyBounds} from './galaxy-density.mjs';
 
 export const opticalRayGLSL=`
 precision highp sampler3D;
@@ -30,60 +29,26 @@ vec3 foregroundTransmission(vec3 point){
 }
 `;
 
-export function createVolumeOptics(group,volume,{compact=false}={}){
+export function createVolumeOptics(group,volume) {
   let texture,disposed=false;
-  const uniforms={densityVolume:{value:null},cameraInGalaxy:{value:new THREE.Vector3()},dustStrength:{value:1}};
-  function replace(next){
-    const old=texture;
+  const uniforms={densityVolume:{value:null},cameraInGalaxy:{value:new THREE.Vector3()},dustStrength:{value:1.9}};
+  function replace(next) {
+    const previous=texture;
     texture=new THREE.Data3DTexture(next.data,...next.dimensions);
     texture.format=THREE.RGBAFormat;texture.type=THREE.UnsignedByteType;
     texture.minFilter=texture.magFilter=THREE.LinearFilter;
     texture.unpackAlignment=1;texture.generateMipmaps=false;texture.needsUpdate=true;
-    uniforms.densityVolume.value=texture;old?.dispose();
+    uniforms.densityVolume.value=texture;previous?.dispose();
   }
   replace(volume);
-  const material=new THREE.ShaderMaterial({
-    uniforms,side:THREE.BackSide,transparent:true,depthWrite:false,
-    blending:THREE.CustomBlending,blendEquation:THREE.AddEquation,
-    blendSrc:THREE.OneFactor,blendDst:THREE.OneMinusSrcAlphaFactor,
-    vertexShader:`varying vec3 pointOnBox;void main(){pointOnBox=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
-    fragmentShader:opticalRayGLSL+`
-      varying vec3 pointOnBox;
-      void main(){
-        vec3 endPoint=pointOnBox*bounds;
-        vec3 ray=normalize(endPoint-cameraInGalaxy);
-        vec2 hit=volumeIntersection(cameraInGalaxy,ray);
-        float start=max(0.0,hit.x),end=hit.y;
-        if(end<=start)discard;
-        const int steps=${compact?64:96};
-        float stepSize=(end-start)/float(steps);
-        float jitter=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453);
-        vec3 radiance=vec3(0.0),transmission=vec3(1.0);
-        for(int i=0;i<steps;i++){
-          float t=start+(float(i)+.25+jitter*.5)*stepSize;
-          vec4 d=readDensity(cameraInGalaxy+ray*t);
-          vec3 attenuation=exp(-vec3(.72,1.03,1.46)*d.a*stepSize*dustStrength);
-          radiance+=transmission*sqrt(attenuation)*d.rgb*stepSize*1.35;
-          transmission*=attenuation;
-          if(max(transmission.r,max(transmission.g,transmission.b))<.012)break;
-        }
-        if(max(radiance.r,max(radiance.g,radiance.b))<.0001)discard;
-        gl_FragColor=vec4(radiance,clamp(1.0-dot(transmission,vec3(.2126,.7152,.0722)),0.0,1.0));
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }`,
-  });
-  const mesh=new THREE.Mesh(new THREE.BoxGeometry(2,2,2),material);
-  mesh.scale.fromArray(galaxyBounds);mesh.name='integrated-starlight-and-dust-volume';mesh.renderOrder=1;
   const worldCamera=new THREE.Vector3();
   const updateCamera=(_renderer,_scene,camera)=>{
     camera.getWorldPosition(worldCamera);uniforms.cameraInGalaxy.value.copy(group.worldToLocal(worldCamera));
   };
-  mesh.onBeforeRender=updateCamera;group.add(mesh);
   return {uniforms,updateCamera,
     replace(next){if(!disposed)replace(next);},
-    setDust(enabled){uniforms.dustStrength.value=enabled?1:0;},
-    dispose(){if(disposed)return;disposed=true;mesh.geometry.dispose();material.dispose();texture.dispose();group.remove(mesh);},
+    setDust(enabled){uniforms.dustStrength.value=enabled?1.9:0;},
+    dispose(){if(disposed)return;disposed=true;texture.dispose();},
   };
 }
 
@@ -95,15 +60,21 @@ export function createStellarField(positions,colors,sizes,alphas,resolution,opti
     depthWrite:false,blending:THREE.AdditiveBlending,
     vertexShader:`attribute float size;attribute float alpha;uniform float resolution;
       varying vec3 tint;varying vec3 stellarPosition;varying float opacity;varying float stellarSize;
-      void main(){tint=color;opacity=alpha;stellarPosition=position;vec4 p=modelViewMatrix*vec4(position,1.0);
-        gl_Position=projectionMatrix*p;stellarSize=clamp(size*resolution/-p.z,1.0,18.0);gl_PointSize=stellarSize;}`,
+      void main(){tint=color;stellarPosition=position;vec4 p=modelViewMatrix*vec4(position,1.0);
+        gl_Position=projectionMatrix*p;
+        float projectedSize=size*resolution/-p.z;
+        float angularSize=projectedSize*length(modelMatrix[0].xyz);
+        stellarSize=clamp(angularSize,1.0,14.0);gl_PointSize=stellarSize;
+        float referenceCoverage=min(1.0,projectedSize*projectedSize);
+        float scaledCoverage=min(1.0,angularSize*angularSize);
+        opacity=alpha*max(.65,referenceCoverage)*scaledCoverage/max(.00001,referenceCoverage);}`,
     fragmentShader:opticalRayGLSL+`
       varying vec3 tint;varying vec3 stellarPosition;varying float opacity;varying float stellarSize;
       void main(){vec2 p=gl_PointCoord-.5;float r=length(p);
-        float light=exp(-r*r*40.0)*.19+exp(-r*r*240.0);
+        float light=exp(-r*r*20.0)*.16+exp(-r*r*100.0)*.9;
         // Unresolved stars still cover a pixel; a subpixel Gaussian must not erase them.
-        light=mix(.45,light,smoothstep(1.0,2.5,stellarSize));
-        if(light*opacity<.007)discard;
+        light=mix(.48,light,smoothstep(1.0,2.1,stellarSize));
+        if(light*opacity<.0015)discard;
         vec3 transmission=foregroundTransmission(stellarPosition);
         gl_FragColor=vec4(tint*transmission,light*opacity);
         #include <tonemapping_fragment>

@@ -1,3 +1,4 @@
+import { validPackageInfo } from "./package-files.mjs";
 import { seedAssets } from "./catalog.mjs";
 import { seedTaxonomy, validateTaxonomy } from "./taxonomy.mjs";
 import { defaultMaterialLimitMiB, materialURL, validMaterialLimit, validMaterialPreview } from "./material-storage.mjs";
@@ -110,6 +111,7 @@ function checkWorkspace(value) {
     asset.versions.forEach((version, index) => {
       if (!isRecord(version) || version.number !== index + 1 ||
           !["name", "title", "summary", "aliases", "description", "body"].every(key => isText(version[key])) ||
+          (version.package!==undefined&&!validPackageInfo(version.package)) ||
           !Array.isArray(version.references) || !version.references.every(ref => isRecord(ref) && materialIds.has(ref.materialId) &&
             isText(ref.label) && isText(ref.text) && Number.isSafeInteger(ref.line) &&
             (ref.materialName === undefined || isText(ref.materialName)) && (!ref.url || materialURL(ref.url)))) invalid();
@@ -118,7 +120,7 @@ function checkWorkspace(value) {
   for (const directory of value.directories) {
     if (!nonempty(directory.label) || !isText(directory.rootName) || !["Skill", "Prompt"].includes(directory.kind) ||
         !Array.isArray(directory.entries) || !directory.entries.every(entry =>
-          isRecord(entry) && assets.has(entry.assetId) && nonempty(entry.path) && isText(entry.body))) invalid();
+          isRecord(entry) && assets.has(entry.assetId) && nonempty(entry.path) && isText(entry.body) && (entry.package===undefined||validPackageInfo(entry.package)))) invalid();
   }
   for (const material of value.materials) {
     if (!nonempty(material.name) || !isText(material.text) || !["text", "pending"].includes(material.type) ||

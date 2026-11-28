@@ -1,3 +1,4 @@
+import { packageNotice } from "./package-files.mjs";
 import { searchClassifications } from "./taxonomy.mjs";
 import { classificationMatches, classificationOptions } from "./taxonomy-view.mjs";
 import { searchAssets } from "./library.mjs";
@@ -43,6 +44,8 @@ function assetDetails(state, asset) {
   const origin = `<p class="gw-muted">${esc(asset.source.label)} · v${current.number}${asset.missing ? " · 来源待定位" : ""}</p>`;
   const sources = current.references.length ? `<details data-keep="asset-proof"><summary>关联证据 · ${current.references.length} 段</summary>
     ${renderReferences(state, current.references, "asset:" + asset.id)}</details>` : "";
+  const bundled=current.package;
+  const packageFiles=bundled?.totalFiles?`<details data-keep="package-files"><summary>包内参考与文件 · ${bundled.totalFiles}</summary><p class="gw-muted">${esc(packageNotice(bundled))}这里只记录清单，内容保留在原目录。</p><ul class="gw-package-files">${bundled.files.map(file=>`<li><code class="gw-content">${esc(file.path)}</code><span>${file.size.toLocaleString()} B</span></li>`).join('')}</ul>${bundled.totalFiles>bundled.files.length?`<p class="gw-muted">清单显示前 ${bundled.files.length} 项，完整目录含 ${bundled.totalFiles} 项。</p>`:''}</details>`:'';
   const editor = current.body ? `<details data-keep="asset-edit"><summary>查看与编辑内容</summary>
     <div data-form="revision" data-id="${esc(asset.id)}" class="gw-panel-content">
       <label class="gw-field">当前正文<textarea class="gw-input" rows="8" maxlength="131072">${esc(current.body)}</textarea></label>
@@ -61,7 +64,7 @@ function assetDetails(state, asset) {
   return heading(current.title, current.summary, assetLabel(asset)) + origin +
     (current.name ? `<p class="gw-callname"><code>${esc(current.name)}</code> ${action("复制调用名", "copy-name", asset.id, "gw-quiet")}</p>` : "") +
     tags + (path ? `<details data-keep="asset-original"><summary>原始说明</summary>${path}</details>` : "") +
-    sources + reuse + editor + classes + `<div class="gw-actions">${action(favorite ? "取消收藏" : "收藏", "favorite", asset.id)}${add}</div>`;
+    sources + packageFiles + reuse + editor + classes + `<div class="gw-actions">${action(favorite ? "取消收藏" : "收藏", "favorite", asset.id)}${add}</div>`;
 }
 
 export function renderLibrary(state, tree) {
@@ -145,7 +148,7 @@ export function renderDirectory(state, tree) {
     return `<li class="gw-scan-row" data-status="${row.status}"><div class="gw-scan-entry">
       ${editable ? `<input type="checkbox" data-scan-path="${esc(row.path)}" aria-label="${conflict ? "采用文件内容" : "确认"} ${esc(row.path)}"${form.selected.has(row.path) ? " checked" : ""}>` : ""}
       ${filePath(row.path, row.status === "skip" ? "" : kind)}<span class="gw-scan-status">${scanLabels[row.status]}</span>
-    </div>${row.detail || row.indexed === false ? `<small>${esc(row.detail || "未列入提示词索引，可手动选入")}</small>` : ""}${compare}</li>`;
+    </div>${row.detail || row.indexed === false ? `<small>${esc(row.detail || "未列入提示词索引，可手动选入")}</small>` : ""}${row.fields?.package?.totalFiles?`<small>包内支持文件 ${row.fields.package.totalFiles} 项 · 原目录保留</small>`:""}${compare}</li>`;
   }).join("");
   return top + `<div class="gw-notice"><strong>${glyph("folder")} ${esc(label)}</strong><p>${esc(counts || "目录没有可索引的文件")}</p></div>
     ${indexed ? `<p class="gw-muted" data-prompt-index>索引内 ${indexed} 项 · 索引外 ${unlisted} 项</p>` : ""}

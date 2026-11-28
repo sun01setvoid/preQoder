@@ -85,29 +85,47 @@ export function sampleGalaxyDensity(volume,point){
 }
 
 
-export function buildSpiralStars({reference=null,count=88000,seed=76141}={}){
+export function buildSpiralStars({reference=null,count=360000,seed=76141}={}) {
+  if(!Number.isInteger(count)||count<1||count>600000)throw new Error('Invalid particle count');
   let state=seed>>>0;
   const random=()=>((state=(Math.imul(state,1664525)+1013904223)>>>0)/4294967296);
   const gaussian=()=>Math.sqrt(-2*Math.log(Math.max(.00001,random())))*Math.cos(random()*Math.PI*2);
   const positions=new Float32Array(count*3),colors=new Float32Array(count*3),sizes=new Float32Array(count),alphas=new Float32Array(count);
   let total=0;
-  for(let attempt=0;total<count&&attempt<count*36;attempt++){
+  for(let attempt=0;total<count&&attempt<count*48;attempt++) {
+    if(total%100>=78) {
+      const x=gaussian()*3.4,y=gaussian()*1.65,z=gaussian()*3.0;
+      positions.set([x,y,z],total*3);colors.set([.96,.78,.55],total*3);
+      sizes[total]=.025+random()**5*.065;alphas[total]=.14+random()*.18;
+      total++;continue;
+    }
     const u=random(),v=random(),x=(u-.49)*68,z=(v-.51)*53.125,radius=Math.hypot(x,z);
     if(radius>34)continue;
     let rgb,brightness;
-    if(reference){
+    if(reference) {
       const at=(Math.min(reference.height-1,Math.floor(v*reference.height))*reference.width+Math.min(reference.width-1,Math.floor(u*reference.width)))*4;
-      rgb=[reference.data[at],reference.data[at+1],reference.data[at+2]];
-      brightness=(rgb[0]*.21+rgb[1]*.72+rgb[2]*.07)/255;
-      if(brightness<.06||random()>brightness**.8*.8)continue;
-      rgb=rgb.map(c=>linear[c]);
-    }else{
+      const raw=[reference.data[at],reference.data[at+1],reference.data[at+2]];
+      brightness=(raw[0]*.21+raw[1]*.72+raw[2]*.07)/255;
+      if(brightness<.045||random()>brightness**.87*.86)continue;
+      const lin=raw.map(c=>linear[c]),peak=Math.max(.01,...lin);
+      // The observed image sets density and temperature, not a luminous surface.
+      rgb=lin.map((c,i)=>c/peak*.72+[.18,.19,.2][i]);
+    } else {
       const arm=Math.exp(-Math.pow(Math.sin(Math.atan2(z,x)*2-radius*.16)*3.2,2));
-      brightness=(.1+arm*.65)*Math.exp(-radius/24);if(random()>brightness)continue;rgb=[.4,.58,.8];
+      brightness=(.07+arm*.7)*Math.exp(-radius/24);
+      if(random()>brightness)continue;
+      rgb=[.54,.69,.88];
     }
-    const height=gaussian()*(.23+radius*.01)+Math.sin(x*.12)*Math.cos(z*.1)*(.08+radius*.005);
-    positions.set([x,height,z],total*3);colors.set(rgb,total*3);
-    sizes[total]=.022+random()**10*.17;alphas[total]=.21+brightness*.6;total++;
+    const clump=noise3(x*.8,0,z*.8);
+    const warp=Math.sin(x*.12)*Math.cos(z*.1)*(.1+radius*.006);
+    const height=gaussian()*(.21+radius*.012)*(1.15-clump*.35)+warp;
+    const rare=random(),luminous=rare>.986;
+    positions.set([x,height,z],total*3);
+    const warm=random();
+    colors.set(rgb.map((c,i)=>c*(.88+warm*.12)+[.08,.035,0][i]*warm),total*3);
+    sizes[total]=luminous?.11+random()**3*.23:.018+random()**3*.045;
+    alphas[total]=luminous?.38+random()*.42:.15+brightness*.28+random()*.05;
+    total++;
   }
   return {positions:positions.slice(0,total*3),colors:colors.slice(0,total*3),sizes:sizes.slice(0,total),alphas:alphas.slice(0,total)};
 }

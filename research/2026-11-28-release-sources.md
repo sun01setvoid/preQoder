@@ -13,3 +13,5 @@
 - https://docs.github.com/en/rest/repos/repos#create-a-repository-for-the-authenticated-user ：核对创建本人仓库的 POST /user/repos 与 private 字段。连接器没有仓库创建工具，届时用本机已授权 Git 凭据调用 GitHub API，令牌只在进程内使用。
 
 待验证假设：点云替代连续发光后能保留旋臂层次及侧向厚度；以本机同视角渲染、交互与性能结果决定点数和亮度，结果保存在 docs/validation.md。
+
+工程补查：https://playwright.dev/docs/ci-intro （Firecrawl query，2026-11-28）当前官方例为 checkout/setup-node v6；测试脚本采用本项目 Node 测试运行器，Chromium 安装遵循官方方式。npm view 经官方 registry.npmjs.org 核对稳定 Playwright 1.65.1、Node >=20，项目提高到 Node >=22。首次 npm 查询因全局缓存目录写权限失败，改为 E 盘项目缓存并指定官方注册表后取得结果。

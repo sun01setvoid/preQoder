@@ -70,7 +70,9 @@ before(async () => {
     server.listen(0, "127.0.0.1", accept);
   });
   origin = "http://127.0.0.1:" + server.address().port;
-  browser = await chromium.launch({ channel: "msedge", headless: true });
+  const requested=process.env.GALAXY_BROWSER_CHANNEL;
+  const channel=requested==="chromium"?undefined:requested||(process.platform==="win32"?"msedge":undefined);
+  browser = await chromium.launch({ channel, headless: true });
 });
 
 after(async () => {
@@ -90,7 +92,7 @@ async function open(t, options = {}) {
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   await page.goto(origin + (baseline ? "/baseline" : "/"));
-  await page.getByRole("heading", { name: "我的技能库", exact: true }).waitFor();
+  await page.getByRole("heading", { name: "我的技能库", exact: true }).waitFor({ timeout: 20000 });
   if (!baseline) await page.locator(".gw-origin").filter({ hasText: /保存到当前浏览器/ }).waitFor();
   if (!baseline) await page.waitForFunction(() => ["ready", "fallback"].includes(document.querySelector(".gw-stage").dataset.space), undefined, { timeout: 20000 });
   return { context, page, errors };
@@ -200,7 +202,7 @@ test("从晚到字幕补一颗星，旧路线跨刷新仍冻结正文和原文�
   await button(page, "保存新版本").click();
   await page.locator("[data-announcement]").filter({ hasText: /已保存 v2/ }).waitFor({ state: "attached" });
   await page.reload();
-  await page.getByRole("heading", { name: "我的技能库", exact: true }).waitFor();
+  await page.getByRole("heading", { name: "我的技能库", exact: true }).waitFor({ timeout: 20000 });
   await button(page, /^变更/).click();
   const impact = page.locator("[data-route-impact]");
   await impact.getByText("查看仍引用旧版的 1 条路线", { exact: true }).click();
@@ -979,4 +981,80 @@ test('参考照片加载失败仍生成可观察的三维星系', {skip:baseline
   await button(page,'侧面').click();await button(page,'尘埃遮挡').click();
   assert.equal(await page.locator('body').getAttribute('data-dust'),'false');
   assert.deepEqual(errors,[]);
+});
+
+test('银河以多尺度粒子为发光主体，保留真正的三维尘埃而无连续发光盒', {skip:baseline,timeout:40000},async t=>{
+  const {page,errors}=await open(t);
+  const result=await page.evaluate(async()=>{
+    const {createCosmicVolume}=await import('./cosmic-structure.mjs');let n=771;
+    const galaxy=createCosmicVolume(()=>((n=(Math.imul(n,1664525)+1013904223)>>>0)/4294967296),1000,true);
+    await galaxy.ready;const result={points:0,glowingSurfaces:0,layers:[],minY:Infinity,maxY:-Infinity};
+    galaxy.group.traverse(o=>{
+      if(o.isMesh&&o.material?.fragmentShader?.includes('radiance'))result.glowingSurfaces++;
+      if(o.isPoints){result.points+=o.geometry.attributes.position.count;result.layers.push(o.name);
+        const p=o.geometry.attributes.position.array;for(let i=1;i<p.length;i+=3){result.minY=Math.min(result.minY,p[i]);result.maxY=Math.max(result.maxY,p[i]);}}
+    });galaxy.dispose();return result;
+  });
+  assert.equal(result.glowingSurfaces,0,'The star-cloud must be made from actual particles, not a glowing continuous surface');
+  assert.ok(result.points>=100000&&result.points<=180000,'Compact star budget must be visible and bounded');
+  assert.ok(result.minY<-4&&result.maxY>4,'Stellar populations need physical vertical depth');
+  assert.deepEqual(errors,[]);
+});
+
+test('沉浸星图可以逐级浏览并用 Escape 回到工作台', {skip:baseline},async t=>{
+  const {page,errors}=await open(t,{viewport:{width:1440,height:900}});
+  await button(page,'沉浸星图').click();
+  await page.locator('#galaxy-workbench[data-presentation="true"]').waitFor();
+  assert.equal(await page.locator('.gw-panel').isVisible(),false);
+  await page.getByRole('button',{name:'软件工程，21',exact:true}).click();
+  await page.getByRole('button',{name:'需求与设计，5',exact:true}).click();
+  await page.keyboard.press('Escape');
+  await page.getByRole('heading',{name:'需求与设计',exact:true}).waitFor();
+  assert.equal(await page.locator('.gw-panel').isVisible(),true);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  assert.deepEqual(errors,[]);
+});
+
+test('展示链接直接按 Escape 可退出，分组的全部列表会展开工作台', {skip:baseline},async t=>{
+ const {page,errors}=await open(t,{viewport:{width:1440,height:900}});
+ await page.goto(origin+'/?view=galaxy');await page.locator('#galaxy-workbench[data-presentation="true"]').waitFor();
+ await page.keyboard.press('Escape');await page.getByRole('heading',{name:'我的技能库',exact:true}).waitFor();
+ await page.evaluate(async()=>{
+   const {openWorkspace}=await import('./workspace.mjs'),{saveClassification}=await import('./taxonomy.mjs');
+   const db=await openWorkspace(),r=await db.read();for(let n=0;n<5;n++)saveClassification(r.workspace,{label:'额外工作流 '+n,parent:'software'});await db.write(r.workspace,r.revision);
+ });
+ await page.reload();await page.getByRole('button',{name:'返回工作台',exact:true}).waitFor();
+ await page.getByRole('button',{name:'软件工程，21',exact:true}).click();
+ await button(page,'全部列表').click();await page.getByRole('heading',{name:'软件工程',exact:true}).waitFor();
+ assert.equal(await page.locator('.gw-panel').isVisible(),true);assert.deepEqual(errors,[]);
+});
+
+test('真实导入的 Prompt 包显示参考清单，刷新后仍能找回', {skip:baseline},async t=>{
+ const {page,errors}=await open(t);await button(page,'导入目录').click();await page.getByLabel('目录内容').selectOption('Prompt');
+ await page.locator('[data-file="directory"]').setInputFiles(join(materialFixtures,'packaged-prompts'));
+ await page.getByText('预览已就绪',{exact:true}).waitFor();assert.match(await page.locator('.gw-panel').innerText(),/新增 1/);
+ await button(page,'确认导入').click();await page.getByText(/已导入 · 新增 1/).first().waitFor();
+ await page.locator('#gw-query').fill('深空参考镜头');await page.locator('[data-search-results]').getByRole('button',{name:/深空参考镜头/}).click();
+ await page.getByText('包内参考与文件 · 2',{exact:true}).click();assert.match(await page.locator('.gw-package-files').innerText(),/references\/拍摄说明.txt/);
+ await page.reload();await page.locator('#gw-query').fill('深空参考镜头');await page.locator('[data-search-results]').getByRole('button',{name:/深空参考镜头/}).click();
+ await page.getByText('包内参考与文件 · 2',{exact:true}).click();assert.equal(await page.locator('.gw-package-files li').count(),2);assert.deepEqual(errors,[]);
+});
+
+test('星云缩小时未分辨粒子按投影面积衰减，避免窄屏叠成白块', {skip:baseline,timeout:40000},async t=>{
+ const {page,errors}=await open(t);const result=await page.evaluate(async()=>{
+   const THREE=await import('./vendor/three/three.module.js'),{createVolumeOptics,createStellarField}=await import('./galaxy-volume.mjs');
+   const renderer=new THREE.WebGLRenderer({antialias:false,preserveDrawingBuffer:true});renderer.setSize(64,64);renderer.setClearColor(0,1);
+   const scene=new THREE.Scene(),group=new THREE.Group(),camera=new THREE.PerspectiveCamera(40,1,.1,100);camera.position.z=10;scene.add(group);
+   const optics=createVolumeOptics(group,{data:new Uint8Array(8*8*8*4),dimensions:[8,8,8]});
+   const field=createStellarField([0,0,0],[1,1,1],[.04],[.8],100,optics);group.add(field);
+   function light(scale){group.scale.setScalar(scale);renderer.render(scene,camera);const gl=renderer.getContext(),p=new Uint8Array(64*64*4);gl.readPixels(0,0,64,64,gl.RGBA,gl.UNSIGNED_BYTE,p);let total=0;for(let i=0;i<p.length;i+=4)total+=p[i]+p[i+1]+p[i+2];return total;}
+   const full=light(1),small=light(.4);field.geometry.dispose();field.material.dispose();optics.dispose();renderer.dispose();return {full,small};
+ });assert.ok(result.full>0);assert.ok(result.small>0&&result.small<result.full*.35,JSON.stringify(result));assert.deepEqual(errors,[]);
+});
+
+test('在空白星图拖动或点击后 Escape 仍可返回工作台', {skip:baseline},async t=>{
+ const {page,errors}=await open(t);await button(page,'沉浸星图').click();
+ await page.locator('.gw-stage').click({position:{x:12,y:12}});await page.keyboard.press('Escape');
+ assert.equal(await page.locator('#galaxy-workbench').getAttribute('data-presentation'),'false');
+ await page.getByRole('heading',{name:'我的技能库',exact:true}).waitFor();assert.deepEqual(errors,[]);
 });
