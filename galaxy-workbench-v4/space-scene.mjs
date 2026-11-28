@@ -1,7 +1,8 @@
+import { artifactDepthScale } from "./celestial-kinds.mjs";
 import { installArtifactLighting } from "./astral-artifacts.mjs";
 import * as THREE from "./vendor/three/three.module.js";
 import { iconMarkup as icon } from "./icons.mjs";
-import { createCosmicVolume, createStellarMarkers } from "./cosmic-structure.mjs";
+import { createCosmicVolume, createStellarMarker } from "./cosmic-structure.mjs";
 
 const seed = () => {
   let value = 76141;
@@ -70,6 +71,7 @@ function starField(random, count, galaxy, resolutionScale) {
 
 
 export function createSpaceScene(stage) {
+  const workbench = stage.closest("#galaxy-workbench");
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
   const canvas = document.createElement("canvas");
   canvas.className = "gw-space";
@@ -103,7 +105,6 @@ export function createSpaceScene(stage) {
   galaxy.position.set(0, 0, 0);
   galaxy.rotation.set(.28, 0, -.20);
   scene.add(galaxy, farStars);
-  const makeMarker = createStellarMarkers();
   cosmos.ready.then(info => {
     if(disposed||info.cancelled)return;
     stage.dataset.structure = "complete";
@@ -115,8 +116,10 @@ export function createSpaceScene(stage) {
   const records = new Map();
   const motions = new Map();
   const rayPoint = new THREE.Vector3(), direction = new THREE.Vector3(), projected = new THREE.Vector3();
+  const viewPoint = new THREE.Vector3(), markerScale = new THREE.Vector3();
   let width = 0, height = 0, visible = true, paused = false, disposed = false;
-  let frame = 0, lastTime = 0, count = 0, travel = 0, zoom = 1;
+  let frame = 0, lastTime = 0, count = 0, travel = 0, zoom = 1, visualTime = 0;
+  let openingTime = 0, openingLength = 0;
   let pointerX = 0, pointerY = 0, cameraX = 0, cameraY = 0, cameraDepth = 66, yaw = 0, pitch = 0;
   let drag = null, pendingUntil = 0, presetView = 0, visualPitch = 0;
   let drawConnections = null;
@@ -153,12 +156,6 @@ export function createSpaceScene(stage) {
       button.style.setProperty("--x", motion.x); button.style.setProperty("--y", motion.y);
     }
     update();
-  }
-
-  function ornament(button) {
-    const record = makeMarker(button);
-    scene.add(record.group);
-    return record;
   }
 
   function size() {
@@ -211,6 +208,8 @@ export function createSpaceScene(stage) {
     if (moving && time - lastTime < interval) { request(); return; }
     const delta = Math.min(.08, Math.max(0, (time - lastTime) / 1000));
     lastTime = time;
+    if (moving) visualTime += delta;
+    const opening = moving && openingLength ? Math.max(0, 1 - (time - openingTime) / openingLength) ** 3 : 0;
     size();
     if (!width || !height) return;
     if (!paused) {
@@ -219,13 +218,14 @@ export function createSpaceScene(stage) {
     }
     const targetDepth = 66 / zoom - Math.min(travel, 3) * 2.5;
     cameraDepth += (targetDepth - cameraDepth) * (moving ? .18 : 1);
-    camera.position.set(cameraX * 3.4, 22 + cameraY * 2, cameraDepth);
+    camera.position.set(cameraX * 3.4 - opening * 3, 22 + cameraY * 2 + opening * 3.2, cameraDepth + opening * 12);
     camera.lookAt(0, 0, -1);
     camera.updateMatrixWorld();
     visualPitch += (pitch - visualPitch) * (moving ? .18 : 1);
-    galaxy.rotation.x = .28 + visualPitch;
+    galaxy.position.y = workbench.dataset.presentation === "true" && width > 900 ? -3.2 : 0;
+    galaxy.rotation.x = .28 + visualPitch + opening * .20;
     galaxy.rotation.z = -.20;
-    galaxy.rotation.y = yaw;
+    galaxy.rotation.y = yaw + opening * .12;
     const bounds = canvas.getBoundingClientRect();
     const pathBottom=stage.parentElement.querySelector('.gw-crumbs').getBoundingClientRect().bottom;
     const contentTop=Math.max(3,pathBottom-bounds.top+10);
@@ -234,8 +234,7 @@ export function createSpaceScene(stage) {
     for (const [button, record] of records) {
       if (!live.has(button)) {
         scene.remove(record.group);
-        if (record.dispose) record.dispose();
-        else { record.material.dispose(); record.orbitMaterial.dispose(); }
+        record.dispose();
         records.delete(button);
         motions.delete(button);
       }
@@ -252,23 +251,23 @@ export function createSpaceScene(stage) {
       const fade = reduced.matches ? 1 : Math.min(1, Math.max(0, (time - motion.fadeStarted) / 140));
       motion.alpha = motion.fromAlpha + (motion.toAlpha - motion.fromAlpha) * (1 - (1 - fade) ** 2);
       button.style.opacity = motion.alpha.toFixed(3);
-      const symbol = button.querySelector("[data-symbol]")?.dataset.symbol;
-      let record = records.get(button);
-      if (record && (record.symbol !== symbol || record.accent !== (button.dataset.accent||''))) {
-        scene.remove(record.group);
-        if (record.dispose) record.dispose();
-        else { record.material.dispose(); record.orbitMaterial.dispose(); }
-        records.delete(button); record = null;
-      }
-      if (!record) { record = ornament(button); records.set(button, record); }
-      record.group.visible = motion.alpha > .006;
-      record.material.opacity = motion.alpha;
-      const color = button.classList.contains("is-evidence") || button.classList.contains("is-draft") ? "#ffe0b1" : symbol?.includes("prompt") ? "#e2e8ff" : "#e8e5dd";
-      if (color && color !== record.color) {
-        record.material.color.set(color); record.material.emissive.set(color);
-        record.orbitMaterial.color.set(color); record.color = color;
-      }
       const mark = button.firstElementChild.getBoundingClientRect();
+      const depthScale = artifactDepthScale(Number(button.dataset.artifactDepth) || 0);
+      const detail = mark.width * .76 * depthScale >= 64;
+      let record = records.get(button);
+      if (record && (record.symbol !== button.dataset.artifact ||
+          record.accent !== (button.dataset.accent || "#c4cedd") || record.detail !== detail)) {
+        scene.remove(record.group);
+        record.dispose();
+        records.delete(button);
+        record = null;
+      }
+      if (!record) {
+        record = createStellarMarker(button, { detail, start: time });
+        scene.add(record.group);
+        records.set(button, record);
+      }
+      record.group.visible = motion.alpha > .006;
       const x = mark.x - bounds.x + mark.width / 2 - record.offsetX;
       const y = mark.y - bounds.y + mark.height / 2 - record.offsetY;
       rayPoint.set(x / width * 2 - 1, 1 - y / height * 2, .5).unproject(referenceCamera);
@@ -295,13 +294,16 @@ export function createSpaceScene(stage) {
       }
       const focus = button.classList.contains("is-focus");
       const hovered = button.matches(":hover, :focus-visible");
-      const targetScale = (focus ? 1.1 : .72) * (hovered ? 1.12 : 1) * (height < 500 ? 2.0 : 1.7);
-      record.group.scale.lerp(new THREE.Vector3(targetScale, targetScale, targetScale), moving ? .15 : 1);
-      record.group.rotation.set(0, 0, 0);
-      record.ring.quaternion.copy(camera.quaternion);
-      record.material.emissiveIntensity = hovered ? .32 : focus ? .15 : .045;
-      record.orbitMaterial.opacity = (hovered || focus ? .22 : 0) * motion.alpha;
-      record.setAppearance?.(motion.alpha, hovered, focus, cameraX, cameraY, reduced.matches);
+      const distanceToCamera = -viewPoint.copy(record.group.position).applyMatrix4(camera.matrixWorldInverse).z;
+      const iconDiameter = mark.width * .76 * depthScale * (moving && hovered ? 1.065 : 1);
+      const targetScale = iconDiameter * distanceToCamera / (height * camera.projectionMatrix.elements[5]);
+      const legacyScale = (focus ? 1.1 : .72) * (height < 500 ? 2.0 : 1.7);
+      markerScale.setScalar(record.celestial ? targetScale : legacyScale * depthScale);
+      record.group.scale.lerp(markerScale, moving ? .22 : 1);
+      record.setAppearance({
+        alpha: motion.alpha, hovered, focus, cameraX, cameraY, moving,
+        time: visualTime, now: time, pixelRatio: renderer.getPixelRatio(),
+      });
     }
     placeLabels(buttons, time);
     renderer.render(scene, camera);
@@ -310,6 +312,7 @@ export function createSpaceScene(stage) {
     drawConnections?.();
     canvas.dataset.frames = String(++count);
     canvas.dataset.objects = String(records.size);
+    canvas.dataset.iconPoints = String([...records.values()].reduce((sum, record) => sum + record.points, 0));
     canvas.dataset.camera = camera.position.toArray().map(value => value.toFixed(2)).join(",");
     stage.dataset.space = "ready";
     if (moving || time < pendingUntil) request();
@@ -323,6 +326,13 @@ export function createSpaceScene(stage) {
     pendingUntil = performance.now() + (reduced.matches ? 0 : 650);
     request();
   }
+
+  stage.addEventListener("galaxy-opening", event => {
+    if (reduced.matches || paused) return;
+    openingTime = performance.now();
+    openingLength = event.detail.duration;
+    request();
+  });
 
   const controls = document.createElement("div");
   controls.className = "gw-space-controls";

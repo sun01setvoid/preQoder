@@ -48,6 +48,11 @@ export function createWorkbenchView(root, state, getTree) {
     storageAlert.innerHTML = problem ? `<span role="alert">${esc(problem)}</span>${state.storageError ? " " + action("重新读取工作区", "reload-workspace") : ""}` : "";
   }
 
+  function levelMark(depth) {
+    if (!depth) return "";
+    return `<span class="gw-level" style="--visible-ticks:${Math.min(depth, 6)}" title="第 ${depth} 级目录">L${depth}</span>`;
+  }
+
   function renderCrumbs() {
     if (state.mode !== "browse") {
       const name = state.mode === "route" ? state.route?.title :
@@ -68,7 +73,7 @@ export function createWorkbenchView(root, state, getTree) {
         const file = selected.source.type === "material" ? versionOf(selected).title : selected.source.path.split("/").at(-1);
         links.push(`<span aria-current="location">${esc(file)}</span>`);
       }
-      crumbs.innerHTML = links.join(` <span class="gw-divider" aria-hidden="true">${glyph("chevron-right")}</span> `);
+      crumbs.innerHTML = links.join(` <span class="gw-divider" aria-hidden="true">${glyph("chevron-right")}</span> `) + levelMark(locations.length - 1);
       return;
     }
     const labels = [];
@@ -81,7 +86,7 @@ export function createWorkbenchView(root, state, getTree) {
       if (entry) labels.push(action(entry.label, "breadcrumb", depth + 1, "gw-quiet"));
     }
     if (selected) labels.push(`<span aria-current="location">${esc(versionOf(selected).title)}</span>`);
-    crumbs.innerHTML = [action("全部星区", "breadcrumb", 0, "gw-quiet"), ...labels].join(` <span class="gw-divider" aria-hidden="true">${glyph("chevron-right")}</span> `);
+    crumbs.innerHTML = [action("全部星区", "breadcrumb", 0, "gw-quiet"), ...labels].join(` <span class="gw-divider" aria-hidden="true">${glyph("chevron-right")}</span> `) + levelMark(state.trail.length);
   }
 
   function rememberPanel() {

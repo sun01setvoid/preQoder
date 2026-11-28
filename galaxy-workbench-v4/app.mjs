@@ -1,3 +1,4 @@
+import { createGalaxyExhibit } from "./galaxy-exhibit.mjs";
 import { mountIcons } from "./icons.mjs";
 import { classificationLineage } from "./taxonomy.mjs";
 import { createTaxonomyActions, emptyTaxonomyView } from "./taxonomy-controller.mjs";
@@ -17,6 +18,7 @@ import { createWorkbenchView } from "./workbench-view.mjs";
 
 const root = document.getElementById("galaxy-workbench");
 mountIcons(root);
+const exhibit = createGalaxyExhibit(root);
 
 const emptyFilters = () => ({ kind: "", directoryId: "" });
 const activityKey = "galaxy-workbench.latest-viewed-event";
@@ -55,14 +57,15 @@ function markActivityViewed() {
   }
 }
 
-function setPresentation(enabled) {
+function setPresentation(enabled, focusControl = true) {
   root.dataset.presentation=String(enabled);
   const control=root.querySelector('[data-action="toggle-presentation"]');
   control.setAttribute('aria-pressed',String(enabled));
   control.setAttribute('aria-label',enabled?'返回工作台':'沉浸星图');control.title=enabled?'返回工作台':'沉浸星图';
   control.querySelector('span').textContent=enabled?'返回工作台':'沉浸星图';
-  if(enabled)control.focus({preventScroll:true});
+  if(enabled&&focusControl)control.focus({preventScroll:true});
   if(enabled) { state.mode='browse';state.query='';query.value=''; }
+  exhibit.setVisible(enabled);
   render();
   say(enabled?'沉浸星图。可继续展开分类，按 Escape 返回工作台。':'已返回工作台');
 }
@@ -784,4 +787,7 @@ panel.addEventListener("drop", event => {
   if (!state.busy) readBatch(Array.from(event.dataTransfer.files));
 });
 
-void reopenWorkspace().then(()=>{if(new URLSearchParams(location.search).get("view")==="galaxy")setPresentation(true);});
+void reopenWorkspace().then(() => {
+  if (new URLSearchParams(location.search).get("view") === "galaxy") setPresentation(true, false);
+  else exhibit.openWorkbench();
+});

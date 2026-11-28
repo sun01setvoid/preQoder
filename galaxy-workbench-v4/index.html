@@ -8,21 +8,25 @@
   <script type="importmap" data-release-modules>
 {
     "imports": {
-        "./app.mjs": "./app.mjs?v=4841df59306c",
+        "./app.mjs": "./app.mjs?v=b7fa619e9036",
         "./artifact-kinds.mjs": "./artifact-kinds.mjs?v=2ed5c1c18daa",
-        "./artifact-lab.mjs": "./artifact-lab.mjs?v=0dc8d6b2f0ee",
+        "./artifact-lab.mjs": "./artifact-lab.mjs?v=3ca6072a8ce2",
         "./artifact-surfaces.mjs": "./artifact-surfaces.mjs?v=d89147127c35",
-        "./artifact-versions.mjs": "./artifact-versions.mjs?v=07e5a87ecafd",
+        "./artifact-versions.mjs": "./artifact-versions.mjs?v=0eadb5ba48b4",
         "./astral-artifacts.mjs": "./astral-artifacts.mjs?v=0e4774e56132",
         "./batch-controller.mjs": "./batch-controller.mjs?v=698b122c8b82",
         "./catalog.mjs": "./catalog.mjs?v=8889b7117b02",
-        "./cosmic-structure.mjs": "./cosmic-structure.mjs?v=4b8d5b033dc9",
+        "./celestial-kinds.mjs": "./celestial-kinds.mjs?v=6cb9314131e5",
+        "./celestial-model.mjs": "./celestial-model.mjs?v=4caa14c995da",
+        "./celestial-shapes.mjs": "./celestial-shapes.mjs?v=90d4fcb9a2f0",
+        "./cosmic-structure.mjs": "./cosmic-structure.mjs?v=34f324d74dae",
         "./functional-artifacts.mjs": "./functional-artifacts.mjs?v=457d2de2245e",
         "./galaxy-density.mjs": "./galaxy-density.mjs?v=dad98c4f2968",
+        "./galaxy-exhibit.mjs": "./galaxy-exhibit.mjs?v=17547e806cd3",
         "./galaxy-lab.mjs": "./galaxy-lab.mjs?v=21127dbd7980",
         "./galaxy-volume.mjs": "./galaxy-volume.mjs?v=812c07eab753",
         "./galaxy-worker.mjs": "./galaxy-worker.mjs?v=501c3ce567a0",
-        "./icons.mjs": "./icons.mjs?v=8cccb08b97e7",
+        "./icons.mjs": "./icons.mjs?v=a3e9ccea3ff9",
         "./library-view.mjs": "./library-view.mjs?v=3592d0ed0312",
         "./library.mjs": "./library.mjs?v=250955303c1c",
         "./locations.mjs": "./locations.mjs?v=ddfa0d3763c4",
@@ -38,13 +42,13 @@
         "./route.mjs": "./route.mjs?v=4a56b0f29c82",
         "./sky.mjs": "./sky.mjs?v=e7c64f794551",
         "./source-view.mjs": "./source-view.mjs?v=063ff56df609",
-        "./space-scene.mjs": "./space-scene.mjs?v=3199d5bb1e8e",
-        "./star-map.mjs": "./star-map.mjs?v=4849847d92ab",
+        "./space-scene.mjs": "./space-scene.mjs?v=bb8d4019aba0",
+        "./star-map.mjs": "./star-map.mjs?v=b6942ee3ba18",
         "./taxonomy-controller.mjs": "./taxonomy-controller.mjs?v=017e1b1c0f66",
         "./taxonomy-view.mjs": "./taxonomy-view.mjs?v=fa2b80d1cc45",
         "./taxonomy.mjs": "./taxonomy.mjs?v=8226564f5242",
-        "./ui.mjs": "./ui.mjs?v=25cb927d63f3",
-        "./workbench-view.mjs": "./workbench-view.mjs?v=64930fc91075",
+        "./ui.mjs": "./ui.mjs?v=bc6eb219caac",
+        "./workbench-view.mjs": "./workbench-view.mjs?v=529d71d0a5a1",
         "./workspace.mjs": "./workspace.mjs?v=59a11080666f"
     }
 }
@@ -57,14 +61,15 @@
   <link rel="stylesheet" href="./sculpture.css?v=831c2dcbb357">
   <link rel="stylesheet" href="./classification.css?v=fb320c50d2ef">
 <link rel="stylesheet" href="./presentation.css?v=942d57cbcfc1">
+  <link rel="stylesheet" href="./exhibit.css?v=b26555f3d8aa">
 </head>
 <body>
 <section id="galaxy-workbench" class="gw" aria-label="银河永恒工作台">
   <header class="gw-header">
-    <div class="gw-brand"><svg class="gw-logomark" width="34" height="34" viewBox="0 0 34 34" fill="none" aria-hidden="true"><g transform="translate(17 17) rotate(-28)" stroke="currentColor" stroke-width="1.1"><path d="M1-2C-7-8-17-1-11 5S7 9 12 2M-1 2C7 8 17 1 11-5S-7-9-12-2"/><ellipse rx="15" ry="10" opacity=".32"/><circle r="2.2" fill="currentColor" stroke="none"/></g></svg><div><h1>银河永恒</h1><p>个人 Skill 星图</p></div></div>
+    <div class="gw-brand"><svg class="gw-logomark" width="34" height="34" viewBox="0 0 34 34" fill="none" aria-hidden="true"><g transform="translate(17 17) rotate(-28)" stroke="currentColor" stroke-width="1.1"><path d="M1-2C-7-8-17-1-11 5S7 9 12 2M-1 2C7 8 17 1 11-5S-7-9-12-2"/><ellipse rx="15" ry="10" opacity=".32"/><circle r="2.2" fill="currentColor" stroke="none"/></g></svg><div><h1><span>银河永恒</span></h1><p>个人 Skill 星图</p></div></div>
     <nav class="gw-nav" aria-label="工作台">
       <button type="button" data-mode="browse" aria-pressed="true"><span class="gw-command-icon" data-icon="map" aria-hidden="true"></span>星图</button>
-      <button type="button" data-mode="route" aria-pressed="false"><span class="gw-command-icon" data-icon="route" aria-hidden="true"></span>任务路线</button>
+      <button type="button" data-mode="route" aria-pressed="false"><span class="gw-command-icon" data-icon="workflow" aria-hidden="true"></span>任务路线</button>
       <button type="button" data-mode="source" aria-pressed="false"><span class="gw-command-icon" data-icon="extract" aria-hidden="true"></span>素材提取</button>
     </nav>
     <button class="gw-secondary gw-presentation" type="button" data-action="toggle-presentation" aria-label="沉浸星图" title="沉浸星图" aria-pressed="false"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.25" aria-hidden="true"><path d="M7 3H3v4m10-4h4v4M3 13v4h4m10-4v4h-4"/><circle cx="10" cy="10" r="3"/></svg><span>沉浸星图</span></button>
@@ -83,6 +88,13 @@
   <div class="gw-board">
     <aside class="gw-panel" aria-label="当前详情"><p role="status">正在打开工作区…</p></aside>
     <div class="gw-map">
+      <div class="gw-exhibit-intro" hidden>
+        <div>
+          <h2><span class="gw-exhibit-mask"><span lang="en">Galaxy Eternal</span></span></h2>
+          <p>星仪天枢</p>
+        </div>
+        <a class="gw-exhibit-jump" href="#gw-armillary-title">下滑看图鉴 <span aria-hidden="true">↓</span></a>
+      </div>
       <nav class="gw-crumbs" aria-label="星图位置"></nav>
       <div class="gw-stage" aria-label="技能星图">
         <canvas class="gw-sky" aria-hidden="true"></canvas>
@@ -95,6 +107,7 @@
         <span><span class="gw-glyph" data-symbol="folder" aria-hidden="true"></span>分类 / 目录</span>
         <span><span class="gw-glyph" data-symbol="skill" aria-hidden="true"></span>Skill</span>
         <span><span class="gw-glyph" data-symbol="prompt" aria-hidden="true"></span>Prompt</span>
+        <span><span class="gw-glyph" data-symbol="prompt-package" aria-hidden="true"></span>Prompt 包</span>
         <span><span class="gw-glyph" data-symbol="source" aria-hidden="true"></span>资料</span>
         <details class="gw-cosmos-credit"><summary>影像 ESA/Hubble &amp; NASA</summary>
           <div><p>Image: European Space Agency &amp; NASA</p><p>Acknowledgements: K.D. Kuntz (GSFC), F. Bresolin (University of Hawaii), J. Trauger (JPL), J. Mould (NOAO), and Y.-H. Chu (University of Illinois, Urbana).</p>
@@ -104,8 +117,9 @@
       </footer>
     </div>
   </div>
+  <div class="gw-exhibit" aria-label="星仪天枢展览" hidden></div>
   <div class="gw-visually-hidden" aria-live="polite" data-announcement></div>
 </section>
-<script type="module" src="./app.mjs?v=4841df59306c"></script>
+<script type="module" src="./app.mjs?v=b7fa619e9036"></script>
 </body>
 </html>

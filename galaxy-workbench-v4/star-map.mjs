@@ -1,3 +1,5 @@
+import { artifactDepthScale, celestialIcon, folderArtifact } from "./celestial-kinds.mjs";
+import { astronomySymbols } from "./artifact-kinds.mjs";
 import { iconMarkup } from "./icons.mjs";
 import { classificationLineage, indexTaxonomy } from "./taxonomy.mjs";
 import { indexLocations, locationLineage, locationRoot } from "./locations.mjs";
@@ -51,7 +53,7 @@ function routeLayout(state, tree, wide) {
       id: "route@" + step.id, value: step.id, action: "focus-step", label: step.title,
       subtitle: !version ? (step.needsChoice ? "待选择" : "待补") : asset.missing ? "来源待定位" : "",
       color: !version ? amber : asset.kind === "Prompt" ? plum : cyan,
-      symbol: version ? assetSymbol(asset.kind) : "gap",
+      symbol: version ? assetSymbol(asset.kind, false, version.package) : "gap",
       point: points[index], gap: !version, focus: state.focusStep === step.id || steps.length === 1,
       pulse: state.pulse?.id === step.id ? state.pulse.token : "",
     };
@@ -102,23 +104,34 @@ export function planGraph(state, tree, width) {
       id: asset.id, action: "browse-node", value: asset.id,
       label: file ? asset.source.path.split("/").at(-1) : version.title,
       subtitle: asset.missing ? "来源待定位" : file ? version.title : "",
-      symbol: assetSymbol(asset.kind, file), color: asset.kind === "Prompt" ? plum : node?.color || category?.color || cyan,
+      symbol: assetSymbol(asset.kind, file, version.package),
+      artifact: celestialIcon(assetSymbol(asset.kind, file, version.package)), color: asset.kind === "Prompt" ? plum : node?.color || category?.color || cyan,
       satellite: Boolean(version.references.length), draft: asset.draft,
     };
   };
-  const structure = (item, count) => ({ id: item.id, value: item.id, action: "browse-node", label: item.label,
-    subtitle: String(count), symbol: item.symbol || "folder", color: item.color || (item.symbol === "folder" ? "#c4cedd" : category?.color || cyan) });
+  const structure = (item, depth) => ({
+    id: item.id, value: item.id, action: "browse-node", label: item.label, subtitle: String(item.count),
+    symbol: item.symbol || "folder",
+    artifact: astronomySymbols.some(([symbol]) => symbol === item.symbol) ? item.symbol : folderArtifact(depth), depth,
+    color: item.color || "#c4cedd",
+  });
+  const activeNode = state.selected || state.location || state.trail.at(-1);
+  const returnNode = tile => state.mode === "browse" && tile.id === activeNode
+    ? { ...tile, artifact: "homing-nexus", depth: 0, returns: true }
+    : tile;
   if (location) {
-    const center = selected ? assetTile(selected) : structure(location, location.count);
-    const nearby = [...location.folders.map(folder => structure(folder, folder.count)),
+    const depth = locationLineage(tree.locations, location.id).length - 1;
+    const center = returnNode(selected ? assetTile(selected) : structure(location, depth));
+    const nearby = [...location.folders.map(folder => structure(folder, depth + 1)),
       ...location.assets.filter(asset => asset.id !== selected?.id).map(assetTile)];
-    return orbitLayout(center, nearby, width, locationLineage(tree.locations, location.id).length - 1 + Number(Boolean(selected)), location.id, state.graphPage);
+    return orbitLayout(center, nearby, width, depth + Number(Boolean(selected)), location.id, state.graphPage);
   }
-  const central = selected ? assetTile(selected) : node ? structure(node, node.count) :
-    { id: "root", value: "root", action: "browse-node", label: "全部资产", subtitle: `${tree.assets.size} 项资产`, symbol: "archive", color: cyan };
-  const children = node ? [...node.children.map(entry => structure(entry, entry.count)), ...node.assets.filter(asset => asset.id !== selected?.id).map(assetTile)] :
-    tree.taxonomy.roots.map(entry => structure(entry, entry.count));
-  return orbitLayout(central, children, width, state.trail.length + Number(Boolean(selected)), node?.id, state.graphPage);
+  const depth = classificationLineage(tree.taxonomy, node?.id).length;
+  const central = selected ? returnNode(assetTile(selected)) : node ? returnNode(structure(node, depth)) :
+    { id: "root", value: "root", action: "browse-node", label: "全部资产", subtitle: `${tree.assets.size} 项资产`, symbol: "archive", artifact: "armillary-1", color: cyan };
+  const children = node ? [...node.children.map(entry => structure(entry, depth + 1)), ...node.assets.filter(asset => asset.id !== selected?.id).map(assetTile)] :
+    tree.taxonomy.roots.map(entry => structure(entry, 1));
+  return orbitLayout(central, children, width, depth + Number(Boolean(selected)), node?.id, state.graphPage);
 }
 
 function pathBetween(from, to, route) {
@@ -299,10 +312,16 @@ export function createStarMap(root, layout) {
       button.dataset.node = tile.id;
       button.dataset.value = tile.value;
       button.setAttribute("aria-label", tile.label + (tile.subtitle ? "，" + tile.subtitle : ""));
-      button.title = tile.label;
+      button.title = tile.returns ? tile.label + " · 点击返回上一层" : tile.label;
+      if (tile.returns) button.setAttribute("aria-description", "返回上一层");
+      else button.removeAttribute("aria-description");
       button.style.setProperty("--star", tile.color);
-      button.dataset.accent=tile.symbol==='folder'?tile.color:'';
-      const art = `<span class="gw-node-marker" aria-hidden="true">${iconMarkup(tile.symbol,tile.symbol==='folder'?tile.color:'')}</span>
+      const artifact = tile.artifact || celestialIcon(tile.symbol);
+      button.dataset.artifact = artifact;
+      button.dataset.artifactDepth = String(tile.depth || 0);
+      button.style.setProperty("--artifact-depth-scale", artifactDepthScale(tile.depth || 0));
+      button.dataset.accent = tile.depth ? tile.color : "";
+      const art = `<span class="gw-node-marker" aria-hidden="true">${iconMarkup(artifact)}</span>
         <span class="gw-node-label">${glyph(tile.symbol,tile.symbol==='folder'?tile.color:'')}<span>${esc(tile.label)}</span></span>${tile.subtitle ? `<span class="gw-node-count">${esc(tile.subtitle)}</span>` : ""}
         ${tile.satellite ? `<span class="gw-node-satellite" aria-label="有关联原文">${glyph("source")}</span>` : ""}`;
       if (record.content !== art) {

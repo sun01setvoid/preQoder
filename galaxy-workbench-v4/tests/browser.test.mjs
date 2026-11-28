@@ -259,7 +259,7 @@ test("从晚到字幕补一颗星，旧路线跨刷新仍冻结正文和原文�
   assert.doesNotMatch(await card.inputValue(), /新增 v2 复核编号/);
   await gap.getByText("依据与定位", { exact: true }).click();
   await gap.locator(".gw-inline-proof summary").filter({ hasText: "00:01:17" }).click();
-  assert.equal(await page.locator("h2").innerText(), "筛选论文摘要");
+  assert.equal(await page.locator(".gw-panel h2").innerText(), "筛选论文摘要");
   assert.match(await gap.locator("details[open]").last().innerText(), /只输出结构化表格/);
   await gap.locator(".gw-inline-proof[open]").getByRole("button", { name: "打开完整素材" }).click();
   await button(page, "返回任务路线").waitFor();
@@ -1115,4 +1115,24 @@ test('在空白星图拖动或点击后 Escape 仍可返回工作台', {skip:bas
  await page.locator('.gw-stage').click({position:{x:12,y:12}});await page.keyboard.press('Escape');
  assert.equal(await page.locator('#galaxy-workbench').getAttribute('data-presentation'),'false');
  await page.getByRole('heading',{name:'我的技能库',exact:true}).waitFor();assert.deepEqual(errors,[]);
+});
+
+test('沉浸入口可以滚动阅读图鉴，从展览直接进入任务路线', { skip: baseline }, async t => {
+  const { page, errors } = await open(t, { reducedMotion: 'no-preference' });
+  await page.goto(origin + '/?view=galaxy');
+  await page.getByRole('heading', { name: 'Galaxy Eternal', exact: true }).waitFor();
+  const section = page.getByRole('heading', { name: 'ARMILLARY', exact: true });
+  await section.scrollIntoViewIfNeeded();
+  await page.locator('.gw-exhibit-heading[data-visible="true"]').filter({ has: section }).waitFor();
+  const figure = page.locator('.gw-exhibit-armillary > figure');
+  await figure.scrollIntoViewIfNeeded();
+  await page.locator('.gw-exhibit-armillary > figure[data-visible="true"]').waitFor();
+  assert.equal(await figure.locator("img").evaluate(image => image.decode().then(() => image.naturalWidth)), 480);
+  const workflow = page.getByRole('heading', { name: 'WORKFLOWS', exact: true });
+  await workflow.scrollIntoViewIfNeeded();
+  await button(page, '规划一条任务路线').click();
+  assert.equal(await page.locator('.gw-exhibit').isVisible(), false);
+  assert.equal(await page.locator('.gw-panel').isVisible(), true);
+  await page.locator('#gw-task').waitFor();
+  assert.deepEqual(errors, []);
 });

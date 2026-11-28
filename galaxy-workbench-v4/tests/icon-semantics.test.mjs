@@ -12,7 +12,7 @@ const legacyWorkspace=()=>{
   return w;
 };
 
-test('all default directory levels share the folder silhouette while retaining their labels and colors',()=>{
+test('default categories keep folder semantics, labels and per-category colors',()=>{
   const w=createWorkspace();
   assert.equal(w.taxonomy.length,categories.length+groups.length);
   assert.ok(indexTaxonomy(w).flat.every(n=>n.symbol==='folder'));
@@ -44,6 +44,8 @@ test('custom and explicitly chosen astronomical ornaments survive the uniform de
   assert.equal(idx.nodes.get('learn').symbol,'lyra');
   assert.equal(idx.nodes.get('software').symbol,'orion');
   assert.equal(restored.taxonomy.find(n=>n.id==='software').iconPinned,true);
+  const graph=planGraph({workspace:restored,mode:'browse',trail:[],selected:null,location:''},indexTree(restored),900);
+  assert.equal(graph.tiles.find(node=>node.id==='software').artifact,'orion');
   const invalid=structuredClone(restored);invalid.taxonomy[0].iconPinned='yes';
   assert.throws(()=>importWorkspace(exportWorkspace(invalid)),/分类|结构/);
 });

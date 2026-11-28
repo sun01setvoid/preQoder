@@ -1,3 +1,4 @@
+import { promptHasPackage } from "./celestial-kinds.mjs";
 import { commandIcon, iconMarkup } from "./icons.mjs";
 import { versionOf } from "./workspace.mjs";
 
@@ -16,9 +17,9 @@ export function glyph(symbol,accent='') {
   return `<span class="gw-glyph" data-symbol="${symbol}" data-accent="${escapeHTML(accent)}" aria-hidden="true">${iconMarkup(symbol,accent)}</span>`;
 }
 
-export function assetSymbol(kind, file = false) {
+export function assetSymbol(kind, file = false, packageInfo) {
   if (kind === "Skill") return file ? "skill-file" : "skill";
-  if (kind === "Prompt") return file ? "prompt-file" : "prompt";
+  if (kind === "Prompt") return file ? "prompt-file" : promptHasPackage(packageInfo) ? "prompt-package" : "prompt";
   return file ? "document" : "source";
 }
 
@@ -43,7 +44,7 @@ export function assetRow(asset, { match = [], actionName = "open-asset", value =
   const detail = sourceLine(asset) + (asset.missing ? " · 来源待定位" : "");
   const heading = file && asset.source.path ? asset.source.path.split("/").at(-1) : version.title;
   return `<li><button type="button" class="gw-asset-row" data-action="${actionName}" data-value="${escapeHTML(value)}">
-    <span class="gw-item-label">${glyph(assetSymbol(asset.kind, file))}${escapeHTML(heading)}</span>
+    <span class="gw-item-label">${glyph(assetSymbol(asset.kind, file, version.package))}${escapeHTML(heading)}</span>
     <span class="gw-item-icon">${assetLabel(asset)}</span>
     <small>${file && version.title !== heading ? escapeHTML(version.title) + " · " : ""}${escapeHTML(detail)}</small>${match.length ? `<small class="gw-match">匹配 ${escapeHTML(match.slice(0, 4).join(" · "))}</small>` : ""}
   </button></li>`;

@@ -8,6 +8,7 @@
 | PDF.js 6.3.289 | 本地 PDF 文字读取 | Apache-2.0；[LICENSE](../galaxy-workbench-v4/vendor/pdfjs/LICENSE) · [原项目](https://mozilla.github.io/pdf.js/) |
 | Tesseract.js/Core 7 | 本地 OCR | 各运行时及语言数据许可证见 [OCR 目录](../galaxy-workbench-v4/vendor/ocr/) |
 | Noto Serif SC 子集 | 品牌字 | SIL OFL 1.1；[OFL](../galaxy-workbench-v4/assets/fonts/OFL.txt) |
+| Instrument Serif | 展览和图鉴的英文标题 | SIL OFL 1.1 · [OFL](../galaxy-workbench-v4/assets/fonts/InstrumentSerif-OFL.txt) · [字体原源](https://github.com/google/fonts/tree/main/ofl/instrumentserif) |
 | M101 观测影像 | 恒星分布、颜色参考 | [完整署名与来源](../galaxy-workbench-v4/assets/cosmos/CREDITS.md) · [ESA/Hubble](https://esahubble.org/images/heic0602a/) |
 | Playwright 1.65.1 | 开发测试 | Apache-2.0；由 package-lock.json 固定，安装在 node_modules |
 

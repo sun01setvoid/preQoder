@@ -1,3 +1,5 @@
+import {createCelestialArtifact} from './celestial-model.mjs';
+import {isCelestialArtifact} from './celestial-kinds.mjs';
 import {createAstralArtifact} from './astral-artifacts.mjs';
 import * as THREE from './vendor/three/three.module.js';
 import {buildGalaxyDensity,buildSpiralStars} from './galaxy-density.mjs';
@@ -91,35 +93,34 @@ export function createCosmicVolume(random,resolution,compact=false){
   };
 }
 
-export function createStellarMarkers() {
-  const image=document.createElement('canvas');image.width=image.height=128;
-  const context=image.getContext('2d');
-  const halo=context.createRadialGradient(64,64,0,64,64,64);
-  halo.addColorStop(0,'rgba(236,224,195,.2)');halo.addColorStop(.3,'rgba(203,217,239,.045)');halo.addColorStop(1,'rgba(203,217,239,0)');
-  context.fillStyle=halo;context.fillRect(0,0,128,128);
-  const texture=new THREE.CanvasTexture(image);
-  const ringGeometry=new THREE.RingGeometry(1.29,1.3,80);
-  return button => {
-    const symbol=button.querySelector('[data-symbol]')?.dataset.symbol || 'cluster';
-    const accent=button.dataset.accent||'';
-    const artifact=createAstralArtifact(symbol,{accent});
-    const group=new THREE.Group();group.add(artifact.group);
-    const material=new THREE.SpriteMaterial({map:texture,color:'#e7edf2',transparent:true,
-      blending:THREE.AdditiveBlending,depthWrite:false,toneMapped:false});
-    material.emissive=material.color;
-    const haloSprite=new THREE.Sprite(material);haloSprite.scale.setScalar(3.8);haloSprite.position.z=-.5;haloSprite.renderOrder=9;group.add(haloSprite);
-    const orbitMaterial=new THREE.MeshBasicMaterial({color:'#d5c6a6',transparent:true,opacity:0,depthWrite:false,side:THREE.DoubleSide});
-    const ring=new THREE.Mesh(ringGeometry,orbitMaterial);ring.renderOrder=16;group.add(ring);
-    button.dataset.sculpted=symbol;
-    let tiltX=0,tiltY=0;
-    return {group,material,orbitMaterial,ring,symbol,accent,color:'#e7edf2',offsetX:0,offsetY:0,sculpture:true,
-      setAppearance(alpha,hovered,focus,cameraX,cameraY,reduced) {
-        artifact.setOpacity(alpha);material.opacity=alpha*(focus?.7:.35);
-        const ease=reduced?1:.12;
-        tiltX+=(cameraY*.035-tiltX)*ease;tiltY+=(cameraX*.07+(hovered?.12:0)-tiltY)*ease;
-        artifact.setTilt(tiltX,tiltY);
-      },
-      dispose(){artifact.dispose();material.dispose();orbitMaterial.dispose();},
-    };
+export function createStellarMarker(button, { detail, start }) {
+  const symbol = button.dataset.artifact || "cluster";
+  const accent = button.dataset.accent || "#c4cedd";
+  const celestial = isCelestialArtifact(symbol);
+  const artifact = celestial ? createCelestialArtifact(symbol, { accent, detail }) : createAstralArtifact(symbol, { accent });
+  const group = new THREE.Group();
+  group.add(artifact.group);
+  button.dataset.sculpted = symbol;
+  button.dataset.sculptedDetail = detail ? "near" : "far";
+  let tiltX = 0, tiltY = 0;
+  return {
+    group, symbol, accent, detail, celestial, offsetX: 0, offsetY: 0,
+    points: artifact.group.userData.points || 0,
+    setAppearance({ alpha, hovered, focus, cameraX, cameraY, moving, time, now, pixelRatio }) {
+      const easing = moving ? .17 : 1;
+      tiltX += (cameraY * .09 - tiltX) * easing;
+      tiltY += (cameraX * .17 + (hovered && moving ? .22 : 0) - tiltY) * easing;
+      if (celestial) {
+        const settle = moving ? Math.max(0, 1 - (now - start) / 510) ** 2 : 0;
+        artifact.pose({
+          yaw: -.14 + tiltY, pitch: tiltX, time, opacity: alpha, pixelRatio,
+          focus: Number(focus) + Number(hovered) * .4, spread: settle * .62, still: !moving,
+        });
+      } else {
+        artifact.setOpacity(alpha);
+        artifact.setTilt(tiltX, tiltY);
+      }
+    },
+    dispose: () => artifact.dispose(),
   };
 }
