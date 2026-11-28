@@ -209,13 +209,16 @@ export function createStarMap(root, layout) {
       return { segment, from: source ? index + 1 : priorIndex, to: source ? priorIndex : index + 1 };
     });
     const end = performance.now() + (animate && !reduced.matches ? 410 : 0);
-    const draw = now => {
+    const draw = (now, anchors) => {
       if (generation !== current) return;
-      const bounds = links.getBoundingClientRect();
-      const points = entries.map(({ button }) => {
-        const mark = button.firstElementChild.getBoundingClientRect();
-        return { x: mark.left - bounds.left + mark.width / 2, y: mark.top - bounds.top + mark.height / 2 };
-      });
+      let points = anchors && entries.map(({ button }) => anchors.get(button));
+      if (!points?.every(Boolean)) {
+        const bounds = links.getBoundingClientRect();
+        points = entries.map(({ button }) => {
+          const mark = button.firstElementChild.getBoundingClientRect();
+          return { x: mark.left - bounds.left + mark.width / 2, y: mark.top - bounds.top + mark.height / 2 };
+        });
+      }
       const center = points[0];
       if (!center) return;
       for (const ring of rings) {
@@ -223,9 +226,9 @@ export function createStarMap(root, layout) {
         ring.setAttribute("cy", center.y);
       }
       segments.forEach(({ segment, from, to }) => segment.setAttribute("d", pathBetween(points[from], points[to], route)));
-      if (now < end) linkFrame = window.requestAnimationFrame(draw);
+      if (now < end && stage.dataset.space !== "ready") linkFrame = window.requestAnimationFrame(draw);
     };
-    spaceConnections = () => draw(performance.now() + 2000);
+    spaceConnections = anchors => draw(Infinity, anchors);
     space?.setConnections?.(spaceConnections);
     draw(performance.now());
   }

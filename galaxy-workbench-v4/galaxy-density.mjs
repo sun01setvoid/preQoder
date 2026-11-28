@@ -34,10 +34,19 @@ function morphology(x,z,reference){
   return {radius,strength,hue:[.52,.7,1],dust:strength*(.12+arm*.25),envelope};
 }
 
+function validateVolume(dimensions, reference) {
+  if (dimensions.length !== 3 || !dimensions.every(n => Number.isInteger(n) && n >= 8 && n <= 256)) {
+    throw new Error("Invalid galaxy volume dimensions");
+  }
+  if (reference && (!Number.isInteger(reference.width) || !Number.isInteger(reference.height) ||
+      reference.width < 1 || reference.height < 1 || reference.data.length !== reference.width * reference.height * 4)) {
+    throw new Error("Invalid reference pixels");
+  }
+}
+
 export function buildGalaxyDensity({dimensions=[112,56,112],reference=null}={}){
+  validateVolume(dimensions, reference);
   const [nx,ny,nz]=dimensions;
-  if(dimensions.length!==3||!dimensions.every(n=>Number.isInteger(n)&&n>=8&&n<=256))throw new Error('Invalid galaxy volume dimensions');
-  if(reference&&(!Number.isInteger(reference.width)||!Number.isInteger(reference.height)||reference.width<1||reference.height<1||reference.data.length!==reference.width*reference.height*4))throw new Error('Invalid reference pixels');
   const data=new Uint8Array(nx*ny*nz*4),columns=[];
   for(let z=0;z<nz;z++)for(let x=0;x<nx;x++){
     const wx=((x+.5)/nx*2-1)*galaxyBounds[0],wz=((z+.5)/nz*2-1)*galaxyBounds[2];
@@ -69,7 +78,59 @@ export function buildGalaxyDensity({dimensions=[112,56,112],reference=null}={}){
   return {data,dimensions:[nx,ny,nz],bounds:[...galaxyBounds],nonzero,absorbing};
 }
 
-// Trilinear sampling is also used for density-based placement of discrete stars.
+// The runtime needs extinction only. Skip layers that quantize to zero even
+// at the maximum possible noise value, and retain the exact original alpha.
+export function buildGalaxyDust({ dimensions = [112, 56, 112], reference = null } = {}) {
+  validateVolume(dimensions, reference);
+  const [nx, ny, nz] = dimensions;
+  const [bx, by, bz] = galaxyBounds;
+  const data = new Uint8Array(nx * ny * nz);
+  const alphaThreshold = 1.5 * (.5 / 255) ** 2;
+  const maximumNoise = .22 + 1.05 + .45;
+  const centerY = row => ((row + .5) / ny * 2 - 1) * by;
+  const rowAt = y => (y / by + 1) * ny / 2 - .5;
+  const rows = Array.from({ length: ny }, (_, y) => centerY(y));
+  let first = ny, last = -1;
+
+  for (let z = 0; z < nz; z++) {
+    const wz = ((z + .5) / nz * 2 - 1) * bz;
+    const warpZ = Math.cos(wz * .1);
+    for (let x = 0; x < nx; x++) {
+      const wx = ((x + .5) / nx * 2 - 1) * bx;
+      const column = morphology(wx, wz, reference);
+      const amplitude = column.dust * 2.25;
+      if (amplitude * maximumNoise < alphaThreshold) continue;
+
+      const warp = Math.sin(wx * .12) * warpZ * (.08 + column.radius * .005);
+      const height = .21 + column.radius * .005;
+      const reach = height * Math.sqrt(-2 * Math.log(alphaThreshold / (amplitude * maximumNoise)));
+      const begin = Math.max(0, Math.ceil(rowAt(warp + .09 - reach) - 1e-8));
+      const end = Math.min(ny - 1, Math.floor(rowAt(warp + .09 + reach) + 1e-8));
+      const horizontalEdge = Math.max(Math.abs(wx) / bx, Math.abs(wz) / bz);
+      for (let y = begin; y <= end; y++) {
+        const wy = rows[y];
+        const edge = 1 - smooth(.84, 1, Math.max(horizontalEdge, Math.abs(wy) / by));
+        const cloud = noise3(wx * .56 + 24, wy * 1.4 + 18, wz * .56 + 38);
+        const fine = noise3(wx * 1.35 + 7, wy * 2.8 + 13, wz * 1.35 + 51);
+        const dust = amplitude * Math.exp(-.5 * ((wy - warp - .09) / height) ** 2) *
+          (.22 + cloud * 1.05 + fine * .45) * edge;
+        const value = Math.round(Math.sqrt(clamp(dust / 1.5)) * 255);
+        data[(z * ny + y) * nx + x] = value;
+        if (value) {
+          first = Math.min(first, y);
+          last = Math.max(last, y);
+        }
+      }
+    }
+  }
+  // Linear sampling can reach one empty row either side of the occupied ones.
+  const range = last < 0 ? [by, -by] : [
+    Math.max(-by, centerY(first - 1)), Math.min(by, centerY(last + 1)),
+  ];
+  return { data, dimensions: [nx, ny, nz], range };
+}
+
+// Trilinear sampling validates the modeled spatial density.
 export function sampleGalaxyDensity(volume,point){
   const {data,dimensions:[nx,ny,nz],bounds}=volume;
   if(point.some((v,i)=>Math.abs(v)>bounds[i]))return [0,0,0,0];
@@ -95,37 +156,53 @@ export function buildSpiralStars({reference=null,count=360000,seed=76141}={}) {
   for(let attempt=0;total<count&&attempt<count*48;attempt++) {
     if(total%100>=78) {
       const x=gaussian()*3.4,y=gaussian()*1.65,z=gaussian()*3.0;
-      positions.set([x,y,z],total*3);colors.set([.96,.78,.55],total*3);
+      const offset = total * 3;
+      positions[offset] = x;
+      positions[offset + 1] = y;
+      positions[offset + 2] = z;
+      colors[offset] = .96;
+      colors[offset + 1] = .78;
+      colors[offset + 2] = .55;
       sizes[total]=.025+random()**5*.065;alphas[total]=.14+random()*.18;
       total++;continue;
     }
     const u=random(),v=random(),x=(u-.49)*68,z=(v-.51)*53.125,radius=Math.hypot(x,z);
     if(radius>34)continue;
-    let rgb,brightness;
+    let red, green, blue, brightness;
     if(reference) {
       const at=(Math.min(reference.height-1,Math.floor(v*reference.height))*reference.width+Math.min(reference.width-1,Math.floor(u*reference.width)))*4;
-      const raw=[reference.data[at],reference.data[at+1],reference.data[at+2]];
-      brightness=(raw[0]*.21+raw[1]*.72+raw[2]*.07)/255;
-      if(brightness<.045||random()>brightness**.87*.86)continue;
-      const lin=raw.map(c=>linear[c]),peak=Math.max(.01,...lin);
+      const r = reference.data[at], g = reference.data[at + 1], b = reference.data[at + 2];
+      brightness = (r * .21 + g * .72 + b * .07) / 255;
+      if (brightness < .045 || random() > brightness ** .87 * .86) continue;
+      const peak = Math.max(.01, linear[r], linear[g], linear[b]);
       // The observed image sets density and temperature, not a luminous surface.
-      rgb=lin.map((c,i)=>c/peak*.72+[.18,.19,.2][i]);
+      red = linear[r] / peak * .72 + .18;
+      green = linear[g] / peak * .72 + .19;
+      blue = linear[b] / peak * .72 + .20;
     } else {
       const arm=Math.exp(-Math.pow(Math.sin(Math.atan2(z,x)*2-radius*.16)*3.2,2));
       brightness=(.07+arm*.7)*Math.exp(-radius/24);
       if(random()>brightness)continue;
-      rgb=[.54,.69,.88];
+      red = .54; green = .69; blue = .88;
     }
     const clump=noise3(x*.8,0,z*.8);
     const warp=Math.sin(x*.12)*Math.cos(z*.1)*(.1+radius*.006);
     const height=gaussian()*(.21+radius*.012)*(1.15-clump*.35)+warp;
     const rare=random(),luminous=rare>.986;
-    positions.set([x,height,z],total*3);
-    const warm=random();
-    colors.set(rgb.map((c,i)=>c*(.88+warm*.12)+[.08,.035,0][i]*warm),total*3);
+    const offset = total * 3;
+    positions[offset] = x;
+    positions[offset + 1] = height;
+    positions[offset + 2] = z;
+    const warm = random(), tint = .88 + warm * .12;
+    colors[offset] = red * tint + .08 * warm;
+    colors[offset + 1] = green * tint + .035 * warm;
+    colors[offset + 2] = blue * tint;
     sizes[total]=luminous?.11+random()**3*.23:.018+random()**3*.045;
     alphas[total]=luminous?.38+random()*.42:.15+brightness*.28+random()*.05;
     total++;
   }
-  return {positions:positions.slice(0,total*3),colors:colors.slice(0,total*3),sizes:sizes.slice(0,total),alphas:alphas.slice(0,total)};
+  return {
+    positions: positions.subarray(0, total * 3), colors: colors.subarray(0, total * 3),
+    sizes: sizes.subarray(0, total), alphas: alphas.subarray(0, total),
+  };
 }

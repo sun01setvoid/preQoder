@@ -178,25 +178,34 @@ export function createSpaceScene(stage) {
     cosmos.setResolution(height * renderer.getPixelRatio() * 1.5);
   }
 
-  function placeLabels(buttons, time) {
+  function setOpacity(element, opacity) {
+    const value = String(Math.round(opacity * 1000) / 1000);
+    if (element.style.opacity !== value) element.style.opacity = value;
+  }
+
+  function placeLabels(layout, time) {
     const occupied = [];
-    const priority = button => (button.classList.contains("is-focus") ? 5 : 0) - (button.classList.contains("is-leaving") ? 10 : 0);
-    for (const button of [...buttons].sort((a, b) => priority(b) - priority(a))) {
-      const motion = motions.get(button);
-      const parts = [...button.querySelectorAll(".gw-node-label, .gw-node-count")];
-      const boxes = parts.map(part => part.getBoundingClientRect());
-      if (!motion || !boxes.length) continue;
-      const box = { left: Math.min(...boxes.map(b => b.left)), right: Math.max(...boxes.map(b => b.right)),
-        top: Math.min(...boxes.map(b => b.top)), bottom: Math.max(...boxes.map(b => b.bottom)) };
-      const blocked = occupied.some(other => box.left < other.right + 5 && box.right > other.left - 5 && box.top < other.bottom + 4 && box.bottom > other.top - 4);
+    const priority = ({ focus, leaving }) => (focus ? 5 : 0) - (leaving ? 10 : 0);
+    for (const entry of layout.sort((a, b) => priority(b) - priority(a))) {
+      const { motion, parts, labelBounds, leaving, shiftX, shiftY } = entry;
+      if (!labelBounds.length) continue;
+      const box = {
+        left: Math.min(...labelBounds.map(rect => rect.left)) + shiftX,
+        right: Math.max(...labelBounds.map(rect => rect.right)) + shiftX,
+        top: Math.min(...labelBounds.map(rect => rect.top)) + shiftY,
+        bottom: Math.max(...labelBounds.map(rect => rect.bottom)) + shiftY,
+      };
+      const blocked = occupied.some(other =>
+        box.left < other.right + 5 && box.right > other.left - 5 &&
+        box.top < other.bottom + 4 && box.bottom > other.top - 4);
       let alpha = 0;
       if (!blocked && motion.alpha > .006) {
-        if (motion.labelStarted == null) motion.labelStarted = time;
+        motion.labelStarted ??= time;
         alpha = reduced.matches ? 1 : Math.min(1, Math.max(0, (time - motion.labelStarted) / 100));
-        if (button.classList.contains("is-leaving")) alpha *= Math.max(0, 1 - (time - motion.fadeStarted) / 75);
-        if (alpha > 0 || !button.classList.contains("is-leaving")) occupied.push(box);
+        if (leaving) alpha *= Math.max(0, 1 - (time - motion.fadeStarted) / 75);
+        if (alpha > 0 || !leaving) occupied.push(box);
       } else motion.labelStarted = null;
-      for (const part of parts) part.style.opacity = alpha.toFixed(3);
+      for (const part of parts) setOpacity(part, alpha);
     }
   }
 
@@ -204,7 +213,9 @@ export function createSpaceScene(stage) {
     frame = 0;
     if (disposed || !visible || document.hidden) return;
     const moving = !reduced.matches && !paused;
-    const interval = width < 500 ? 31 : 15;
+    const openingActive = openingLength > 0 && time - openingTime < openingLength;
+    const interacting = drag || openingActive || time < pendingUntil;
+    const interval = width < 500 && !interacting ? 31 : 15;
     if (moving && time - lastTime < interval) { request(); return; }
     const delta = Math.min(.08, Math.max(0, (time - lastTime) / 1000));
     lastTime = time;
@@ -212,16 +223,18 @@ export function createSpaceScene(stage) {
     const opening = moving && openingLength ? Math.max(0, 1 - (time - openingTime) / openingLength) ** 3 : 0;
     size();
     if (!width || !height) return;
+    const pointerEase = 1 - .925 ** (delta * 60);
+    const viewEase = moving ? 1 - .82 ** (delta * 60) : 1;
     if (!paused) {
-      cameraX += ((reduced.matches ? 0 : pointerX) - cameraX) * .075;
-      cameraY += ((reduced.matches ? 0 : pointerY) - cameraY) * .075;
+      cameraX += ((reduced.matches ? 0 : pointerX) - cameraX) * pointerEase;
+      cameraY += ((reduced.matches ? 0 : pointerY) - cameraY) * pointerEase;
     }
     const targetDepth = 66 / zoom - Math.min(travel, 3) * 2.5;
-    cameraDepth += (targetDepth - cameraDepth) * (moving ? .18 : 1);
+    cameraDepth += (targetDepth - cameraDepth) * viewEase;
     camera.position.set(cameraX * 3.4 - opening * 3, 22 + cameraY * 2 + opening * 3.2, cameraDepth + opening * 12);
     camera.lookAt(0, 0, -1);
     camera.updateMatrixWorld();
-    visualPitch += (pitch - visualPitch) * (moving ? .18 : 1);
+    visualPitch += (pitch - visualPitch) * viewEase;
     galaxy.position.y = workbench.dataset.presentation === "true" && width > 900 ? -3.2 : 0;
     galaxy.rotation.x = .28 + visualPitch + opening * .20;
     galaxy.rotation.z = -.20;
@@ -239,22 +252,42 @@ export function createSpaceScene(stage) {
         motions.delete(button);
       }
     }
-    for (const [index, button] of buttons.entries()) {
+    // Apply the motion to every node, then measure the entire layout together.
+    for (const button of buttons) {
       const motion = motionFor(button);
       sample(motion, time);
-      button.style.setProperty("--x", motion.x.toFixed(3));
-      button.style.setProperty("--y", motion.y.toFixed(3));
+      const x = motion.x.toFixed(3), y = motion.y.toFixed(3);
+      if (button.style.getPropertyValue("--x") !== x) button.style.setProperty("--x", x);
+      if (button.style.getPropertyValue("--y") !== y) button.style.setProperty("--y", y);
       const targetAlpha = button.classList.contains("is-leaving") ? 0 : 1;
       if (motion.toAlpha !== targetAlpha) {
         motion.fromAlpha = motion.alpha; motion.toAlpha = targetAlpha; motion.fadeStarted = time;
       }
       const fade = reduced.matches ? 1 : Math.min(1, Math.max(0, (time - motion.fadeStarted) / 140));
       motion.alpha = motion.fromAlpha + (motion.toAlpha - motion.fromAlpha) * (1 - (1 - fade) ** 2);
-      button.style.opacity = motion.alpha.toFixed(3);
-      const mark = button.firstElementChild.getBoundingClientRect();
+      setOpacity(button, motion.alpha);
+    }
+
+    const layout = buttons.map(button => {
+      const parts = [...button.querySelectorAll(".gw-node-label, .gw-node-count")];
+      return {
+        button, parts, motion: motions.get(button),
+        mark: button.firstElementChild.getBoundingClientRect(),
+        buttonBounds: button.getBoundingClientRect(),
+        labelBounds: parts.map(part => part.getBoundingClientRect()),
+        focus: button.classList.contains("is-focus"),
+        leaving: button.classList.contains("is-leaving"),
+        hovered: button.matches(":hover, :focus-visible"),
+      };
+    });
+    const linkBounds = stage.querySelector(".gw-links").getBoundingClientRect();
+    const anchors = new Map();
+    for (const [index, entry] of layout.entries()) {
+      const { button, motion, mark, buttonBounds, focus, hovered } = entry;
       const depthScale = artifactDepthScale(Number(button.dataset.artifactDepth) || 0);
       const detail = mark.width * .76 * depthScale >= 64;
       let record = records.get(button);
+      const oldOffsetX = record?.offsetX || 0, oldOffsetY = record?.offsetY || 0;
       if (record && (record.symbol !== button.dataset.artifact ||
           record.accent !== (button.dataset.accent || "#c4cedd") || record.detail !== detail)) {
         scene.remove(record.group);
@@ -268,23 +301,29 @@ export function createSpaceScene(stage) {
         records.set(button, record);
       }
       record.group.visible = motion.alpha > .006;
-      const x = mark.x - bounds.x + mark.width / 2 - record.offsetX;
-      const y = mark.y - bounds.y + mark.height / 2 - record.offsetY;
+      const x = mark.x - bounds.x + mark.width / 2 - oldOffsetX;
+      const y = mark.y - bounds.y + mark.height / 2 - oldOffsetY;
       rayPoint.set(x / width * 2 - 1, 1 - y / height * 2, .5).unproject(referenceCamera);
       direction.copy(rayPoint).sub(referenceCamera.position).normalize();
-      const depth = button.classList.contains("is-focus") ? 3.5 : -5 + (index % 4) * 3;
+      const depth = focus ? 3.5 : -5 + (index % 4) * 3;
       const distance = (depth - referenceCamera.position.z) / direction.z;
       record.group.position.copy(referenceCamera.position).addScaledVector(direction, distance);
       projected.copy(record.group.position).project(camera);
-      const buttonBounds = button.getBoundingClientRect();
       const desiredX = (projected.x + 1) * width / 2 - x;
       const desiredY = (1 - projected.y) * height / 2 - y;
-      const left = buttonBounds.x - bounds.x - record.offsetX;
-      const top = buttonBounds.y - bounds.y - record.offsetY;
-      const offsetX = THREE.MathUtils.clamp(desiredX, Math.max(-24, 3 - left), Math.min(24, width - left - buttonBounds.width - 3));
-      const offsetY = THREE.MathUtils.clamp(desiredY, Math.max(-18, contentTop - top), Math.min(18, height - top - buttonBounds.height - 3));
-      button.style.translate = `${offsetX.toFixed(2)}px ${offsetY.toFixed(2)}px`;
+      const left = buttonBounds.x - bounds.x - oldOffsetX;
+      const top = buttonBounds.y - bounds.y - oldOffsetY;
+      const offsetX = Number(THREE.MathUtils.clamp(desiredX, Math.max(-24, 3 - left), Math.min(24, width - left - buttonBounds.width - 3)).toFixed(2));
+      const offsetY = Number(THREE.MathUtils.clamp(desiredY, Math.max(-18, contentTop - top), Math.min(18, height - top - buttonBounds.height - 3)).toFixed(2));
+      const translation = `${offsetX}px ${offsetY}px`;
+      if (button.style.translate !== translation) button.style.translate = translation;
       record.offsetX = offsetX; record.offsetY = offsetY;
+      entry.shiftX = offsetX - oldOffsetX;
+      entry.shiftY = offsetY - oldOffsetY;
+      anchors.set(button, {
+        x: mark.left + mark.width / 2 + entry.shiftX - linkBounds.left,
+        y: mark.top + mark.height / 2 + entry.shiftY - linkBounds.top,
+      });
       // Keep labels inside the canvas when the selected camera gets close.
       // Meshes and labels share the same projected anchor, including this bound.
       if (Math.abs(desiredX - offsetX) > .1 || Math.abs(desiredY - offsetY) > .1) {
@@ -292,8 +331,6 @@ export function createSpaceScene(stage) {
         direction.copy(rayPoint).sub(camera.position).normalize();
         record.group.position.copy(camera.position).addScaledVector(direction, (depth - camera.position.z) / direction.z);
       }
-      const focus = button.classList.contains("is-focus");
-      const hovered = button.matches(":hover, :focus-visible");
       const distanceToCamera = -viewPoint.copy(record.group.position).applyMatrix4(camera.matrixWorldInverse).z;
       const iconDiameter = mark.width * .76 * depthScale * (moving && hovered ? 1.065 : 1);
       const targetScale = iconDiameter * distanceToCamera / (height * camera.projectionMatrix.elements[5]);
@@ -305,17 +342,18 @@ export function createSpaceScene(stage) {
         time: visualTime, now: time, pixelRatio: renderer.getPixelRatio(),
       });
     }
-    placeLabels(buttons, time);
+    placeLabels(layout, time);
     renderer.render(scene, camera);
     canvas.dataset.meshes = String(renderer.info.render.calls);
     canvas.dataset.triangles = String(renderer.info.render.triangles);
-    drawConnections?.();
+    drawConnections?.(anchors);
     canvas.dataset.frames = String(++count);
     canvas.dataset.objects = String(records.size);
     canvas.dataset.iconPoints = String([...records.values()].reduce((sum, record) => sum + record.points, 0));
     canvas.dataset.camera = camera.position.toArray().map(value => value.toFixed(2)).join(",");
-    stage.dataset.space = "ready";
-    if (moving || time < pendingUntil) request();
+    const firstFrame = stage.dataset.space !== "ready";
+    if (firstFrame) stage.dataset.space = "ready";
+    if (firstFrame || moving || time < pendingUntil) request();
   }
 
   function request() {
@@ -380,7 +418,12 @@ export function createSpaceScene(stage) {
     stage.setPointerCapture(event.pointerId);
     stage.dataset.dragging = "true";
   });
-  const finishDrag = () => { drag = null; delete stage.dataset.dragging; };
+  const finishDrag = () => {
+    if (!drag) return;
+    drag = null;
+    delete stage.dataset.dragging;
+    update();
+  };
   stage.addEventListener("pointerup", finishDrag);
   stage.addEventListener("pointercancel", finishDrag);
   stage.addEventListener("pointerleave", () => { pointerX = pointerY = 0; request(); });

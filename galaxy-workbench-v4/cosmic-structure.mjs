@@ -2,7 +2,7 @@ import {createCelestialArtifact} from './celestial-model.mjs';
 import {isCelestialArtifact} from './celestial-kinds.mjs';
 import {createAstralArtifact} from './astral-artifacts.mjs';
 import * as THREE from './vendor/three/three.module.js';
-import {buildGalaxyDensity,buildSpiralStars} from './galaxy-density.mjs';
+import {buildGalaxyDust,buildSpiralStars} from './galaxy-density.mjs';
 import {createVolumeOptics,createStellarField} from './galaxy-volume.mjs';
 
 const gaussian=random=>Math.sqrt(-2*Math.log(Math.max(.00001,random())))*Math.cos(random()*Math.PI*2);
@@ -11,7 +11,7 @@ const linear=Array.from({length:256},(_,v)=>v<=10?v/3294.6:((v/255+.055)/1.055)*
 export function createCosmicVolume(random,resolution,compact=false){
   const group=new THREE.Group();group.name='spatial-particle-galaxy';group.userData.renderMode='particle-cloud';
   let disposed=false,loaded=false,worker=null,workerTimer=0,currentResolution=resolution;
-  const initial=buildGalaxyDensity({dimensions:[32,16,32]});
+  const initial=buildGalaxyDust({dimensions:[32,16,32]});
   const optics=createVolumeOptics(group,initial,{compact}),fields=[];
   const addField=(name,pos,col,size,alpha)=>{
     const field=createStellarField(pos,col,size,alpha,currentResolution,optics);
@@ -56,7 +56,7 @@ export function createCosmicVolume(random,resolution,compact=false){
     function fallback(message){
       if(disposed||loaded)return;clearTimeout(workerTimer);worker?.terminate();worker=null;
       group.userData.workerError=message;
-      try{apply(buildGalaxyDensity({dimensions:[64,32,64],reference}),buildSpiralStars({reference,count:22000,seed}),'fallback');}
+      try{apply(buildGalaxyDust({dimensions:[64,32,64],reference}),buildSpiralStars({reference,count:22000,seed}),'fallback');}
       catch(error){loaded=true;finishReady({...info('procedural'),quality:'initial',referenceError:error.message});}
     }
     try{

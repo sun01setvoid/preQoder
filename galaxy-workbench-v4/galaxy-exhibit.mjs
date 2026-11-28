@@ -71,7 +71,7 @@ export function createGalaxyExhibit(root) {
     if (reduced.matches) return;
     const duration = surface === "exhibit" ? 1520 : 820;
     root.dataset.opening = "waiting";
-    const ready = () => stage.dataset.structure === "complete" || stage.dataset.space === "fallback";
+    const ready = () => ["ready", "fallback"].includes(stage.dataset.space);
     const begin = () => {
       readyObserver?.disconnect();
       clearTimeout(openingTimer);
@@ -82,7 +82,7 @@ export function createGalaxyExhibit(root) {
     openingFrame = requestAnimationFrame(() => {
       if (ready()) { begin(); return; }
       readyObserver = new MutationObserver(() => { if (ready()) begin(); });
-      readyObserver.observe(stage, { attributes: true, attributeFilter: ["data-space", "data-structure"] });
+      readyObserver.observe(stage, { attributes: true, attributeFilter: ["data-space"] });
       openingTimer = setTimeout(begin, surface === "exhibit" ? 1200 : 400);
     });
   }
