@@ -61,3 +61,7 @@ npm test
 Windows 默认使用本机 Edge；macOS/Linux 使用 Playwright 的 Chromium。可用 `GALAXY_BROWSER_CHANNEL=chromium` 显式选择 Chromium。`npm run test:unit` 运行逻辑与本机服务检查，`npm run test:browser` 运行浏览器流程。修改模块或样式后运行 `npm run refresh` 更新内容版本。
 
 完整使用方法见 [使用说明](docs/usage.md)，实现范围与本轮结果见 [验收记录](docs/validation.md)，第三方组件见 [来源与许可证](docs/THIRD_PARTY.md)。实现决策与原始来源记录位于 [方案](docs/plans/2026-11-28-usable-release.md) 和 [research](research/2026-11-28-release-sources.md)。
+
+CI 的普通业务流程验证产品已有的无显卡回退界面；6 项视角、动效和布局测试及 2 项星系观察测试继续使用真实 WebGL，结构和单星像素断言也保留。通过 `GALAXY_TEST_SOFTWARE_RENDERER=1 GALAXY_TEST_PIXEL_RATIO=0.125 GALAXY_TEST_WORKBENCH_FALLBACK=1` 在 CPU 上复现。图形用例保留完整点数，仅降低测试画布像素密度；64×64 单星像素检查保持正常密度。CI 截图不作为画质验收，本机默认仍以正常密度运行完整场景。
+
+三个持续动画专项在软件渲染模式下给帧间留 250ms 调度间隔，作为低帧率 GL 冒烟；保留位置、退场、暂停与恢复断言，但不等同于正常速度或中间帧画质验收。暂停以实际静帧验证，持续移动节点的回收通过键盘激活。本机默认无此节流，仍用原生帧调度和鼠标验证回收。

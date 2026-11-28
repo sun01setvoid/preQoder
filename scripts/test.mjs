@@ -9,5 +9,5 @@ for(const folder of ['galaxy-workbench-v4/tests','scripts'])for(const name of aw
  if(!name.endsWith('.test.mjs'))continue;const browser=name==='browser.test.mjs';
  if(args.has('--unit')&&browser||args.has('--browser')&&!browser)continue;files.push(resolve(root,folder,name));
 }
-const child=spawn(process.execPath,['--test','--test-concurrency=1','--test-timeout=300000',...files.sort()],{cwd:root,stdio:'inherit',env:process.env});
+const child=spawn(process.execPath,['--test','--test-concurrency=1','--test-timeout='+(process.env.GALAXY_TEST_SOFTWARE_RENDERER==='1'?600000:300000),...files.sort()],{cwd:root,stdio:'inherit',env:process.env});
 child.on('error',error=>{console.error(error.message);process.exitCode=1;});child.on('exit',code=>{process.exitCode=code??1;});

@@ -11,6 +11,12 @@ const project = dirname(app);
 const artifacts = join(project, "output", "workbench-v4");
 const materialFixtures = join(app, "tests", "fixtures");
 const baseline = process.env.GALAXY_BASELINE === "1";
+// CPU-only runners still execute the real particle scene and every GL assertion.
+// Lower framebuffer density leaves CSS layout and source fixtures unchanged.
+const softwareRenderer = process.env.GALAXY_TEST_SOFTWARE_RENDERER === "1";
+const testPixelRatio = Number(process.env.GALAXY_TEST_PIXEL_RATIO ?? 1);
+if (!Number.isFinite(testPixelRatio) || testPixelRatio < .0625 || testPixelRatio > 2) throw new Error("GALAXY_TEST_PIXEL_RATIO must be between 0.0625 and 2");
+const renderOptions = { deviceScaleFactor: testPixelRatio };
 const require = createRequire(import.meta.url);
 function loadPlaywright() {
   if (process.env.GALAXY_PLAYWRIGHT_NODE_MODULES) return require(join(process.env.GALAXY_PLAYWRIGHT_NODE_MODULES, "playwright"));
@@ -72,7 +78,16 @@ before(async () => {
   origin = "http://127.0.0.1:" + server.address().port;
   const requested=process.env.GALAXY_BROWSER_CHANNEL;
   const channel=requested==="chromium"?undefined:requested||(process.platform==="win32"?"msedge":undefined);
-  browser = await chromium.launch({ channel, headless: true });
+  const args=softwareRenderer?["--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader"]:[];
+  browser = await chromium.launch({ channel, headless: true, args });
+  const probe=await browser.newContext(renderOptions);
+  try {
+    const page=await probe.newPage();
+    console.log("RENDERER_DIAGNOSTIC",JSON.stringify(await page.evaluate(()=>{
+      const gl=document.createElement("canvas").getContext("webgl2"),extension=gl?.getExtension("WEBGL_debug_renderer_info");
+      return {renderer:extension?gl.getParameter(extension.UNMASKED_RENDERER_WEBGL):null,pixelRatio:devicePixelRatio,webgl2:!!gl};
+    })));
+  } finally { await probe.close(); }
 });
 
 after(async () => {
@@ -81,20 +96,50 @@ after(async () => {
 });
 
 async function open(t, options = {}) {
+  const {graphics=false,...contextOptions}=options;
+  const forceFallback=process.env.GALAXY_TEST_WORKBENCH_FALLBACK === "1" && !graphics;
   const context = await browser.newContext({
+    ...renderOptions,
     viewport: { width: 1080, height: 820 },
     reducedMotion: "reduce",
-    ...options,
+    ...contextOptions,
   });
   t.after(() => context.close());
+  if(softwareRenderer&&graphics&&contextOptions.reducedMotion==="no-preference") await context.addInitScript(()=>{
+    // Leave an input/IPC window between full software-rendered animation frames.
+    // Cancellation covers both the delay and the native RAF; timestamps stay real.
+    const request=window.requestAnimationFrame.bind(window),cancel=window.cancelAnimationFrame.bind(window);
+    let sequence=0;const pending=new Map();
+    window.requestAnimationFrame=callback=>{
+      const id=++sequence,entry={timer:null,frame:null};pending.set(id,entry);
+      entry.timer=setTimeout(()=>{entry.frame=request(time=>{pending.delete(id);callback(time);});},250);
+      return id;
+    };
+    window.cancelAnimationFrame=id=>{
+      const entry=pending.get(id);if(!entry)return;
+      clearTimeout(entry.timer);if(entry.frame!==null)cancel(entry.frame);pending.delete(id);
+    };
+  });
+  if(forceFallback) await context.addInitScript(()=>{
+    const original=HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext=function(kind,...args){
+      if(this.classList.contains("gw-space")&&["webgl","webgl2","experimental-webgl"].includes(kind))return null;
+      return original.call(this,kind,...args);
+    };
+  });
   const page = await context.newPage();
-  page.setDefaultTimeout(5000);
+  page.setDefaultTimeout(softwareRenderer ? 15000 : 5000);
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   await page.goto(origin + (baseline ? "/baseline" : "/"));
   await page.getByRole("heading", { name: "我的技能库", exact: true }).waitFor({ timeout: 20000 });
   if (!baseline) await page.locator(".gw-origin").filter({ hasText: /保存到当前浏览器/ }).waitFor();
-  if (!baseline) await page.waitForFunction(() => ["ready", "fallback"].includes(document.querySelector(".gw-stage").dataset.space), undefined, { timeout: 20000 });
+  if (!baseline) {
+    await page.waitForFunction(() => ["ready", "fallback"].includes(document.querySelector(".gw-stage").dataset.space), undefined, { timeout: 20000 });
+    if(forceFallback) assert.equal(await page.locator(".gw-stage").getAttribute("data-space"),"fallback");
+    if(graphics) await page.locator('.gw-stage[data-space="ready"][data-structure="complete"]').waitFor({timeout:30000});
+    console.log("SCENE_COVERAGE",JSON.stringify({test:t.name,mode:await page.locator(".gw-stage").getAttribute("data-space"),graphics}));
+  }
   return { context, page, errors };
 }
 
@@ -559,7 +604,7 @@ test("短触屏保存草稿时，校验原因留在当前保存动作旁", { ski
 });
 
 test("立体星图可推拉、暂停，图形上下文丢失后仍能搜索", { skip: baseline }, async t => {
-  const { page, errors } = await open(t, { reducedMotion: "no-preference" });
+  const { page, errors } = await open(t, {graphics:true, reducedMotion: "no-preference" });
   const scene = page.locator(".gw-space");
   await page.locator('.gw-stage[data-space="ready"]').waitFor();
   await page.waitForFunction(() => document.querySelector(".gw-space").dataset.objects === "7");
@@ -572,8 +617,17 @@ test("立体星图可推拉、暂停，图形上下文丢失后仍能搜索", { 
   }));
   assert.ok(points.every(box => box.x >= stage.x - 1 && box.right <= stage.x + stage.width + 1 && box.y >= stage.y - 1 && box.bottom <= stage.y + stage.height + 1));
   await button(page, "暂停星空动效").click();
-  await page.waitForTimeout(850);
-  const paused = await scene.getAttribute("data-frames");
+  // Slow CPU renderers may still have a transition frame queued after pause.
+  // Observe actual frame silence rather than assuming a fixed draw duration.
+  let paused=await scene.getAttribute("data-frames"),quietSince=Date.now();
+  const stopBy=Date.now()+15000;
+  while(Date.now()<stopBy){
+    await page.waitForTimeout(200);
+    const current=await scene.getAttribute("data-frames");
+    if(current!==paused){paused=current;quietSince=Date.now();}
+    if(Date.now()-quietSince>=2000)break;
+  }
+  assert.ok(Date.now()-quietSince>=2000,"Paused scene must stop producing frames");
   await page.waitForTimeout(180);
   assert.equal(await scene.getAttribute("data-frames"), paused);
   await button(page, "继续星空动效").click();
@@ -588,7 +642,7 @@ test("立体星图可推拉、暂停，图形上下文丢失后仍能搜索", { 
 });
 
 test("快速切换星图与路线时，旧节点和连线及时退场", { skip: baseline }, async t => {
-  const { page, errors } = await open(t, { reducedMotion: "no-preference" });
+  const { page, errors } = await open(t, {graphics:true, reducedMotion: "no-preference" });
   await button(page, "任务路线").click();
   await button(page, "拾取物存读档").click();
   await page.locator(".gw-node[data-node='route@save-game']").waitFor();
@@ -603,7 +657,7 @@ test("快速切换星图与路线时，旧节点和连线及时退场", { skip: 
 });
 
 test("展开的子类从被点击的父类出现，收起回到原来的星区位置", { skip: baseline }, async t => {
-  const { page, errors } = await open(t, { reducedMotion: "no-preference" });
+  const { page, errors } = await open(t, {graphics:true, reducedMotion: "no-preference" });
   const points = await page.evaluate(() => {
     const locate = (id) => {
       const box = document.querySelector(`[data-node="${id}"] .gw-node-marker`).getBoundingClientRect();
@@ -615,7 +669,11 @@ test("展开的子类从被点击的父类出现，收起回到原来的星区�
   });
   assert.ok(Math.hypot(points.parent.x - points.child.x, points.parent.y - points.child.y) < 4, JSON.stringify(points));
   await page.waitForFunction(() => !document.querySelector(".gw-node.is-leaving"));
-  await page.locator('[data-node="software"]').click();
+  if(softwareRenderer){
+    // Keyboard activation keeps pointer parallax from chasing a CPU-rendered target.
+    await page.locator('[data-node="software"]').focus();
+    await page.keyboard.press("Enter");
+  }else await page.locator('[data-node="software"]').click();
   await page.getByRole("heading", { name: "我的技能库" }).waitFor();
   try {
   await page.waitForFunction(expected => {
@@ -877,7 +935,7 @@ test('默认目录色签可预览和保存，明确选择的天文造型刷新�
 });
 
 test('星图中的立体图标避开路径导航，较矮桌面仍能逐级展开', {skip:baseline},async t=>{
-  const {page,errors}=await open(t,{viewport:{width:1280,height:720}});
+  const {page,errors}=await open(t, {graphics:true,viewport:{width:1280,height:720}});
   await page.locator('.gw-panel [data-value="software"]').click();
   await page.locator('.gw-panel [data-value="requirements"]').click();
   await page.screenshot({path:join(artifacts,'icons-breadcrumb-regression.png')});
@@ -894,7 +952,7 @@ test('星图中的立体图标避开路径导航，较矮桌面仍能逐级展�
 });
 
 test('手机长路径下七个下级目录保留独立位置且都可点击', {skip:baseline},async t=>{
-  const {page,errors}=await open(t,{viewport:{width:360,height:844}});
+  const {page,errors}=await open(t, {graphics:true,viewport:{width:360,height:844}});
   const fixture=await page.evaluate(async()=>{
     const {openWorkspace}=await import('./workspace.mjs'),{saveClassification}=await import('./taxonomy.mjs');
     const db=await openWorkspace(),r=await db.read(),parents=[];
@@ -948,7 +1006,7 @@ test('星系主体由三维密度形成，不含发光照片或尘埃照片面�
 
 
 test('星系观察在缓存页面恢复后仍可切换视角', {skip:baseline,timeout:40000},async t=>{
-  const context=await browser.newContext({viewport:{width:960,height:800},reducedMotion:'reduce'});
+  const context=await browser.newContext({...renderOptions,viewport:{width:960,height:800},reducedMotion:'reduce'});
   t.after(()=>context.close());const page=await context.newPage(),errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   await page.goto(origin+'/galaxy-lab.html');
@@ -967,7 +1025,7 @@ test('星系观察在缓存页面恢复后仍可切换视角', {skip:baseline,ti
 });
 
 test('参考照片加载失败仍生成可观察的三维星系', {skip:baseline,timeout:40000},async t=>{
-  const context=await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce'});
+  const context=await browser.newContext({...renderOptions,viewport:{width:390,height:844},reducedMotion:'reduce'});
   t.after(()=>context.close());const page=await context.newPage(),errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/assets/cosmos/m101-optical.jpg',route=>route.abort());
@@ -1002,7 +1060,7 @@ test('银河以多尺度粒子为发光主体，保留真正的三维尘埃而�
 });
 
 test('沉浸星图可以逐级浏览并用 Escape 回到工作台', {skip:baseline},async t=>{
-  const {page,errors}=await open(t,{viewport:{width:1440,height:900}});
+  const {page,errors}=await open(t, {graphics:true,viewport:{width:1440,height:900}});
   await button(page,'沉浸星图').click();
   await page.locator('#galaxy-workbench[data-presentation="true"]').waitFor();
   assert.equal(await page.locator('.gw-panel').isVisible(),false);

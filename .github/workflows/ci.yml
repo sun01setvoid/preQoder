@@ -12,6 +12,11 @@ jobs:
     timeout-minutes: 15
     env:
       GALAXY_BROWSER_CHANNEL: chromium
+      # Headless hosted runners use CPU graphics. Keep real GL, at a smaller
+      # framebuffer; normal-resolution appearance is reviewed separately.
+      GALAXY_TEST_SOFTWARE_RENDERER: '1'
+      GALAXY_TEST_PIXEL_RATIO: '0.125'
+      GALAXY_TEST_WORKBENCH_FALLBACK: '1'
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
