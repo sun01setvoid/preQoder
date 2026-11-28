@@ -1,0 +1,41 @@
+/* Shared optical notation for the map and observatory controls. */
+#galaxy-workbench .gw-icon { display: block; width: 100%; height: 100%; overflow: visible; }
+#galaxy-workbench .gw-glyph { width: 19px; height: 19px; color: #d3c9b6; filter: none; }
+#galaxy-workbench .gw-glyph::before, #galaxy-workbench .gw-glyph::after,
+#galaxy-workbench .gw-search-icon::after { content: none; display: none; }
+#galaxy-workbench .gw-glyph[data-symbol="cluster"] { color: #c5cbd1; }
+#galaxy-workbench .gw-glyph[data-symbol="folder"] { color: #d7c7a6; }
+#galaxy-workbench .gw-glyph:is([data-symbol="skill"],[data-symbol="skill-file"]) { color: #ece4d2; }
+#galaxy-workbench .gw-glyph:is([data-symbol="prompt"],[data-symbol="prompt-file"]) { color: #b9d6e5; }
+#galaxy-workbench .gw-glyph:is([data-symbol="document"],[data-symbol="source"]) { color: #dbb986; }
+#galaxy-workbench .gw-search-icon { width: 20px; height: 20px; border: 0; border-radius: 0; color: #c7c1b5; }
+#galaxy-workbench .gw-command-icon { display: inline-block; width: 17px; height: 17px; flex: 0 0 auto; vertical-align: -3px; margin-right: 6px; color: currentColor; }
+#galaxy-workbench .gw-nav .gw-command-icon { width: 18px; height: 18px; margin-right: 7px; opacity: .8; }
+#galaxy-workbench .gw-change .gw-command-icon { margin-left: 0; color: currentColor; }
+#galaxy-workbench .gw-list .gw-item-label { gap: 10px; }
+#galaxy-workbench .gw-legend > span { gap: 5px; }
+#galaxy-workbench .gw-legend .gw-glyph { width: 16px; height: 16px; }
+#galaxy-workbench .gw-space-controls { gap: 2px; }
+#galaxy-workbench .gw-space-controls .gw-icon { width: 21px; height: 21px; }
+#galaxy-workbench .gw-space-controls button:hover { color: #fff6e3; background: #d2c09b1a; }
+#galaxy-workbench .gw-node-label { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+#galaxy-workbench .gw-node-label .gw-glyph { width: 13px; height: 13px; flex: 0 0 13px; filter: none; }
+#galaxy-workbench .gw-stage[data-space="ready"] .gw-node-marker .gw-glyph { opacity: 0; }
+#galaxy-workbench .gw-stage[data-space="ready"] .gw-node-marker .gw-icon { opacity: 0; }
+#galaxy-workbench .gw-stage:not([data-space="ready"]) .gw-node-label .gw-glyph { display: none; }
+#galaxy-workbench .gw-stage[data-space="ready"] :is(.gw-node-label,.gw-node-count) { opacity: 0; }
+#galaxy-workbench .gw-stage[data-space="fallback"] :is(.gw-node-label,.gw-node-count) { opacity: 1 !important; }
+#galaxy-workbench .gw-node:not(.is-focus) .gw-node-label .gw-glyph { opacity: .8; }
+#galaxy-workbench .gw-node-satellite { width: 11px; height: 11px; top: 1px; }
+#galaxy-workbench .gw-node-satellite .gw-glyph { width: 11px; height: 11px; }
+#galaxy-workbench .gw-divider .gw-glyph { width: 12px; height: 12px; color: #a9a69d; }
+/* A workspace conflict has to stay above the floating search and map. */
+#galaxy-workbench .gw-workspace-alert:not([hidden]) { position: relative; z-index: 9; margin: 0 24px 8px; padding: 10px 14px; border: 1px solid #b7996d77; border-radius: 5px; background: #211c15; box-shadow: 0 6px 24px #0009; }
+#galaxy-workbench:has(.gw-workspace-alert:not([hidden])) .gw-search { top: 165px; }
+#galaxy-workbench:has(.gw-workspace-alert:not([hidden])) .gw-panel { top: 18px; }
+@media (max-width: 900px) {
+  #galaxy-workbench .gw-nav { gap: 22px; }
+  #galaxy-workbench .gw-nav .gw-command-icon { width: 17px; height: 17px; margin-right: 6px; }
+  #galaxy-workbench .gw-workspace-alert:not([hidden]) { margin-inline: 12px; }
+  #galaxy-workbench:has(.gw-workspace-alert:not([hidden])) .gw-search { top: auto; }
+}

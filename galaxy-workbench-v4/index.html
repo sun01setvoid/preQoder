@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  
+  <script type="importmap" data-release-modules>
+{
+    "imports": {
+        "./app.mjs": "./app.mjs?v=4d575dba49c9",
+        "./artifact-kinds.mjs": "./artifact-kinds.mjs?v=47461a243d7e",
+        "./artifact-lab.mjs": "./artifact-lab.mjs?v=0dc8d6b2f0ee",
+        "./artifact-surfaces.mjs": "./artifact-surfaces.mjs?v=cc76eb090671",
+        "./artifact-versions.mjs": "./artifact-versions.mjs?v=01cd2d914671",
+        "./astral-artifacts.mjs": "./astral-artifacts.mjs?v=be9829a8eb0e",
+        "./batch-controller.mjs": "./batch-controller.mjs?v=698b122c8b82",
+        "./catalog.mjs": "./catalog.mjs?v=8889b7117b02",
+        "./cosmic-structure.mjs": "./cosmic-structure.mjs?v=c2bc7faa8f9e",
+        "./functional-artifacts.mjs": "./functional-artifacts.mjs?v=457d2de2245e",
+        "./galaxy-density.mjs": "./galaxy-density.mjs?v=c3ba6cc81d96",
+        "./galaxy-lab.mjs": "./galaxy-lab.mjs?v=be2f408d372b",
+        "./galaxy-volume.mjs": "./galaxy-volume.mjs?v=4340ce631beb",
+        "./galaxy-worker.mjs": "./galaxy-worker.mjs?v=501c3ce567a0",
+        "./icons.mjs": "./icons.mjs?v=c86943823924",
+        "./library-view.mjs": "./library-view.mjs?v=48972dd4f5dc",
+        "./library.mjs": "./library.mjs?v=60531a4f604b",
+        "./locations.mjs": "./locations.mjs?v=f161fa625c23",
+        "./material-controller.mjs": "./material-controller.mjs?v=2db42a52aa58",
+        "./material-storage.mjs": "./material-storage.mjs?v=fb63dcbc57d7",
+        "./materials.mjs": "./materials.mjs?v=dcf2dcac451a",
+        "./pdf-text.mjs": "./pdf-text.mjs?v=12d1b96cef81",
+        "./photo-text.mjs": "./photo-text.mjs?v=3beba793c607",
+        "./prompt-template.mjs": "./prompt-template.mjs?v=49d8e121c137",
+        "./revision-diff.mjs": "./revision-diff.mjs?v=7f49d35d06a3",
+        "./route-view.mjs": "./route-view.mjs?v=e2eb0882139b",
+        "./route.mjs": "./route.mjs?v=327840d2f850",
+        "./sky.mjs": "./sky.mjs?v=e7c64f794551",
+        "./source-view.mjs": "./source-view.mjs?v=edc0a35ee03d",
+        "./space-scene.mjs": "./space-scene.mjs?v=0f3138028d16",
+        "./star-map.mjs": "./star-map.mjs?v=a2c871e92362",
+        "./taxonomy-controller.mjs": "./taxonomy-controller.mjs?v=4cb04bcde338",
+        "./taxonomy-view.mjs": "./taxonomy-view.mjs?v=aeaf92fda042",
+        "./taxonomy.mjs": "./taxonomy.mjs?v=ba3e033953d4",
+        "./ui.mjs": "./ui.mjs?v=a44bf4506e33",
+        "./workbench-view.mjs": "./workbench-view.mjs?v=8b0862f0d0a2",
+        "./workspace.mjs": "./workspace.mjs?v=6b4178702039"
+    }
+}
+  </script>
+  <title>银河永恒 · 个人 Skill 星图</title>
+  <link rel="icon" type="image/svg+xml" href="./assets/galaxy-mark.svg">
+  <link rel="stylesheet" href="./styles.css?v=177c25b646a4">
+  <link rel="stylesheet" href="./cinematic.css?v=b5569a79741f">
+  <link rel="stylesheet" href="./icons.css?v=a4db84eabcae">
+  <link rel="stylesheet" href="./sculpture.css?v=c63f5be58f06">
+  <link rel="stylesheet" href="./classification.css?v=278111a9b522">
+</head>
+<body>
+<section id="galaxy-workbench" class="gw" aria-label="银河永恒工作台">
+  <header class="gw-header">
+    <div class="gw-brand"><svg class="gw-logomark" width="34" height="34" viewBox="0 0 34 34" fill="none" aria-hidden="true"><g transform="translate(17 17) rotate(-28)" stroke="currentColor" stroke-width="1.1"><path d="M1-2C-7-8-17-1-11 5S7 9 12 2M-1 2C7 8 17 1 11-5S-7-9-12-2"/><ellipse rx="15" ry="10" opacity=".32"/><circle r="2.2" fill="currentColor" stroke="none"/></g></svg><div><h1>银河永恒</h1><p>个人 Skill 星图</p></div></div>
+    <nav class="gw-nav" aria-label="工作台">
+      <button type="button" data-mode="browse" aria-pressed="true"><span class="gw-command-icon" data-icon="map" aria-hidden="true"></span>星图</button>
+      <button type="button" data-mode="route" aria-pressed="false"><span class="gw-command-icon" data-icon="route" aria-hidden="true"></span>任务路线</button>
+      <button type="button" data-mode="source" aria-pressed="false"><span class="gw-command-icon" data-icon="extract" aria-hidden="true"></span>素材提取</button>
+    </nav>
+    <button class="gw-secondary gw-change" type="button" data-mode="activity" aria-pressed="false"><span class="gw-command-icon" data-icon="history" aria-hidden="true"></span>变更 <span data-unread hidden>0</span></button>
+  </header>
+
+  <div class="gw-search" role="search">
+    <label class="gw-visually-hidden" for="gw-query">搜索技能、别名或用途</label>
+    <span class="gw-search-icon" data-icon="search" aria-hidden="true"></span>
+    <input id="gw-query" placeholder="搜索技能、别名或用途" autocomplete="off" spellcheck="false" maxlength="180">
+    <button type="button" class="gw-quiet" data-action="clear-search" hidden>清空</button>
+    <kbd aria-hidden="true">Ctrl K</kbd>
+  </div>
+
+  <div class="gw-workspace-alert" data-workspace-alert hidden></div>
+  <div class="gw-board">
+    <aside class="gw-panel" aria-label="当前详情"><p role="status">正在打开工作区…</p></aside>
+    <div class="gw-map">
+      <nav class="gw-crumbs" aria-label="星图位置"></nav>
+      <div class="gw-stage" aria-label="技能星图">
+        <canvas class="gw-sky" aria-hidden="true"></canvas>
+        <svg class="gw-links" aria-hidden="true"></svg>
+        <div class="gw-marks"></div>
+
+      </div>
+      <nav class="gw-map-paging" aria-label="星图分组浏览" hidden></nav>
+      <footer class="gw-legend">
+        <span><span class="gw-glyph" data-symbol="folder" aria-hidden="true"></span>分类 / 目录</span>
+        <span><span class="gw-glyph" data-symbol="skill" aria-hidden="true"></span>Skill</span>
+        <span><span class="gw-glyph" data-symbol="prompt" aria-hidden="true"></span>Prompt</span>
+        <span><span class="gw-glyph" data-symbol="source" aria-hidden="true"></span>资料</span>
+        <details class="gw-cosmos-credit"><summary>影像 ESA/Hubble &amp; NASA</summary>
+          <div><p>Image: European Space Agency &amp; NASA</p><p>Acknowledgements: K.D. Kuntz (GSFC), F. Bresolin (University of Hawaii), J. Trauger (JPL), J. Mould (NOAO), and Y.-H. Chu (University of Illinois, Urbana).</p>
+          <p>Image processing: Davide De Martin (ESA/Hubble). CFHT image: Canada-France-Hawaii Telescope/J.-C. Cuillandre/Coelum. NOAO image: George Jacoby, Bruce Bohannan, Mark Hanna/NOAO/AURA/NSF.</p>
+          <a href="https://esahubble.org/images/heic0602a/" target="_blank" rel="noreferrer">原始影像与说明</a></div></details>
+        <span class="gw-origin">本机索引 · 50 份 Skill</span>
+      </footer>
+    </div>
+  </div>
+  <div class="gw-visually-hidden" aria-live="polite" data-announcement></div>
+</section>
+<script type="module" src="./app.mjs?v=4d575dba49c9"></script>
+</body>
+</html>

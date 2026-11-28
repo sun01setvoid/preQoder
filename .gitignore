@@ -1,0 +1,17 @@
+/output/
+/.playwright-cli/
+/.review-*/
+/.impeccable/
+/galaxy-workbench-preview.html
+/银河永恒-*
+node_modules/
+test-results/
+playwright-report/
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
+.env
+.env.*
+!.env.example
+*.local

@@ -1,0 +1,18 @@
+/* Three-dimensional objects in the scene; their same-model renders in lists. */
+#galaxy-workbench .gw-stage .gw-node-marker { width: 48px; height: 48px; }
+#galaxy-workbench .gw-stage .gw-node.is-focus .gw-node-marker { width: 58px; height: 58px; }
+#galaxy-workbench .gw-stage[data-space="ready"] .gw-node-label .gw-glyph { display: none; }
+#galaxy-workbench .gw-stage[data-space="ready"] .gw-node-label { margin-top: 2px; }
+#galaxy-workbench .gw-stage[data-space="ready"] .gw-node.is-focus .gw-node-label { margin-top: 7px; }
+#galaxy-workbench .gw-icon-3d { object-fit: contain; }
+#galaxy-workbench .gw-list .gw-item-label > .gw-glyph:has(.gw-icon-3d) { width: 29px; height: 29px; margin-top: -5px; margin-bottom: -5px; }
+#galaxy-workbench .gw-legend .gw-glyph:has(.gw-icon-3d) { width: 20px; height: 20px; }
+@media (max-width: 900px) {
+  #galaxy-workbench .gw-stage .gw-node-marker { width: 38px; height: 38px; }
+  #galaxy-workbench .gw-stage .gw-node.is-focus .gw-node-marker { width: 50px; height: 50px; }
+  #galaxy-workbench .gw-stage[data-space="ready"] .gw-node-label { font-size: 12px; }
+}
+
+/* Long paths gain real diagram space instead of collapsing different nodes. */
+#galaxy-workbench .gw-stage {min-height:max(590px,var(--graph-min-height,0px));}
+@media(max-width:900px){#galaxy-workbench .gw-stage {min-height:var(--graph-min-height,0px);}}
