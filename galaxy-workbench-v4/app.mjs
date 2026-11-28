@@ -633,7 +633,7 @@ document.addEventListener("keydown", event => {
   }
   if(event.key==="Escape"&&root.dataset.presentation==="true"&&!state.busy){event.preventDefault();setPresentation(false);root.querySelector('[data-action="toggle-presentation"]').focus();return;}
   if (event.key !== "Escape" || !root.contains(document.activeElement) || state.busy) return;
-  
+
   if (state.picker && state.mode === "route") {
     const step = state.picker.id;
     state.picker = null;
