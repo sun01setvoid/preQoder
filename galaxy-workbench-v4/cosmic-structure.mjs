@@ -93,11 +93,11 @@ export function createCosmicVolume(random,resolution,compact=false){
   };
 }
 
-export function createStellarMarker(button, { detail, start }) {
+export function createStellarMarker(button, { detail, start, geometryCache }) {
   const symbol = button.dataset.artifact || "cluster";
   const accent = button.dataset.accent || "#c4cedd";
   const celestial = isCelestialArtifact(symbol);
-  const artifact = celestial ? createCelestialArtifact(symbol, { accent, detail }) : createAstralArtifact(symbol, { accent });
+  const artifact = celestial ? createCelestialArtifact(symbol, { accent, detail, geometryCache }) : createAstralArtifact(symbol, { accent });
   const group = new THREE.Group();
   group.add(artifact.group);
   button.dataset.sculpted = symbol;
@@ -105,9 +105,10 @@ export function createStellarMarker(button, { detail, start }) {
   let tiltX = 0, tiltY = 0;
   return {
     group, symbol, accent, detail, celestial, offsetX: 0, offsetY: 0,
+    sharedSolids: artifact.sharedSolids ?? [],
     points: artifact.group.userData.points || 0,
-    setAppearance({ alpha, hovered, focus, cameraX, cameraY, moving, time, now, pixelRatio }) {
-      const easing = moving ? .17 : 1;
+    setAppearance({ alpha, hovered, focus, cameraX, cameraY, moving, time, now, pixelRatio, frameStep }) {
+      const easing = moving ? 1 - .83 ** frameStep : 1;
       tiltX += (cameraY * .09 - tiltX) * easing;
       tiltY += (cameraX * .17 + (hovered && moving ? .22 : 0) - tiltY) * easing;
       if (celestial) {

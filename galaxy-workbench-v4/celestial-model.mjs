@@ -61,16 +61,38 @@ function geometryOf(position, normal) {
 }
 
 function combine(parts) {
-  const size = parts.reduce((sum, part) => sum + part.attributes.position.array.length, 0);
-  const position = new Float32Array(size), normal = new Float32Array(size);
-  let offset = 0;
+  const maxVertices = parts.reduce((sum, part) => sum + part.attributes.position.count, 0);
+  const elements = parts.reduce((sum, part) => sum + (part.index?.count ?? part.attributes.position.count), 0);
+  const position = new Float32Array(maxVertices * 3), normal = new Float32Array(maxVertices * 3);
+  const indices = maxVertices >= 65536 ? new Uint32Array(elements) : new Uint16Array(elements);
+  let vertices = 0, offset = 0;
   for (const part of parts) {
-    position.set(part.attributes.position.array, offset);
-    normal.set(part.attributes.normal.array, offset);
-    offset += part.attributes.position.array.length;
+    const pos = part.attributes.position.array, norm = part.attributes.normal.array;
+    const index = part.index?.array;
+    if (!index) {
+      position.set(pos, vertices * 3);
+      normal.set(norm, vertices * 3);
+      for (let i = 0; i < part.attributes.position.count; i++) indices[offset++] = vertices++;
+    } else {
+      // Keep triangle order and copy only vertices used by the original mesh.
+      const mapped = new Uint32Array(part.attributes.position.count);
+      for (const vertex of index) {
+        if (!mapped[vertex]) {
+          const src = vertex * 3, dst = vertices * 3;
+          for (let axis = 0; axis < 3; axis++) {
+            position[dst + axis] = pos[src + axis];
+            normal[dst + axis] = norm[src + axis];
+          }
+          mapped[vertex] = ++vertices;
+        }
+        indices[offset++] = mapped[vertex] - 1;
+      }
+    }
     part.dispose();
   }
-  return geometryOf(position, normal);
+  const geometry = geometryOf(position.subarray(0, vertices * 3), normal.subarray(0, vertices * 3));
+  geometry.setIndex(new THREE.BufferAttribute(indices, 1));
+  return geometry;
 }
 
 class CelestialParts {
@@ -98,12 +120,10 @@ class CelestialParts {
     const world = this.transform.compose(
       this.translation.fromArray(position), this.rotation.setFromEuler(this.euler.set(...rotation)), this.unitScale,
     );
-    const part = geometry.index ? geometry.toNonIndexed() : geometry;
-    if (part !== geometry) geometry.dispose();
-    part.applyMatrix4(world);
+    geometry.applyMatrix4(world);
     const collection = this.assemblies.find(entry => entry.group === group).parts;
     if (!collection.has(surface)) collection.set(surface, []);
-    collection.get(surface).push(part);
+    collection.get(surface).push(geometry);
   }
 
   rod(group, a, b, radius, surface) {
@@ -134,70 +154,78 @@ class CelestialParts {
   }
 }
 
-function sampleSurface(meshes, accent, detail, seed) {
+function sampleSurface(meshes, detail, seed) {
   const faces = [];
   const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
   let totalArea = 0;
   for (const [key, mesh] of meshes) {
 
     const dark = key === "obsidian";
-    const tint = dark ? new THREE.Color("#95b0d2") : surfaceColor(key, accent).lerp(new THREE.Color("#eef6ff"), .22);
+    const usesAccent = !Object.hasOwn(surfaces, surfaceName(key));
+    const tint = dark ? new THREE.Color("#95b0d2") : surfaceColor(key, "#c4cedd").lerp(new THREE.Color("#eef6ff"), .22);
     const pos = mesh.geometry.attributes.position.array, normal = mesh.geometry.attributes.normal.array;
-    for (let i = 0; i < pos.length; i += 9) {
-      a.fromArray(pos, i);
-      const area = b.fromArray(pos, i + 3).sub(a).cross(c.fromArray(pos, i + 6).sub(a)).length() * .5;
+    const index = mesh.geometry.index.array;
+    for (let i = 0; i < index.length; i += 3) {
+      const ia = index[i] * 3, ib = index[i + 1] * 3, ic = index[i + 2] * 3;
+      a.fromArray(pos, ia);
+      const area = b.fromArray(pos, ib).sub(a).cross(c.fromArray(pos, ic).sub(a)).length() * .5;
       if (area < 1e-7) continue;
       totalArea += area;
-      faces.push({ i, pos, normal, tint, dark, end: totalArea });
+      faces.push({ ia, ib, ic, pos, normal, tint, dark, usesAccent, end: totalArea });
     }
   }
   if (!faces.length) return null;
   const count = Math.min(detail ? 960 : 390, Math.max(15, Math.ceil(totalArea * (detail ? 340 : 125))));
   const positions = new Float32Array(count * 3), normals = new Float32Array(count * 3);
   const colors = new Float32Array(count * 3), spark = new Float32Array(count);
+  const accentPoints = new Uint8Array(count);
   const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
   let face = 0;
   for (let point = 0; point < count; point++) {
     const target = (point + random()) / count * totalArea;
     while (faces[face].end < target) face++;
-    const { i, pos, normal, tint, dark } = faces[face];
+    const { ia, ib, ic, pos, normal, tint, dark, usesAccent } = faces[face];
     const s = Math.sqrt(random()), t = random(), w0 = 1 - s, w1 = s * (1 - t), w2 = s * t;
     const loose = random(), lift = .009 + loose ** 9 * .077;
     const dest = point * 3;
     for (let dim = 0; dim < 3; dim++) {
-      const n = i + dim;
-      const axis = normal[n] * w0 + normal[n + 3] * w1 + normal[n + 6] * w2;
+      const a = ia + dim, b = ib + dim, c = ic + dim;
+      const axis = normal[a] * w0 + normal[b] * w1 + normal[c] * w2;
       normals[dest + dim] = axis;
-      positions[dest + dim] = pos[n] * w0 + pos[n + 3] * w1 + pos[n + 6] * w2 + axis * lift;
+      positions[dest + dim] = pos[a] * w0 + pos[b] * w1 + pos[c] * w2 + axis * lift;
     }
     tint.toArray(colors, dest);
+    accentPoints[point] = Number(usesAccent);
     spark[point] = dark ? random() * .39 : .27 + random() * .73;
   }
   const geometry = geometryOf(positions, normals);
   geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
   geometry.setAttribute("spark", new THREE.BufferAttribute(spark, 1));
+  geometry.setAttribute("accentPoint", new THREE.BufferAttribute(accentPoints, 1));
   return geometry;
 }
 
-function cloudMaterial() {
+function cloudMaterial(accent) {
   return new THREE.ShaderMaterial({
     name: "celestial-surface-particles",
     uniforms: {
       pixelRatio: { value: 1 }, clock: { value: 0 }, strength: { value: 1 },
+      accentTint: { value: new THREE.Color(accent).lerp(new THREE.Color("#eef6ff"), .22) },
       spread: { value: 0 }, monochrome: { value: 0 }, pointOnly: { value: 0 },
     },
     vertexColors: true, transparent: true, depthTest: true, depthWrite: false,
     blending: THREE.AdditiveBlending, toneMapped: true,
     vertexShader: `
-      attribute float spark;
+      attribute float spark, accentPoint;
       uniform float pixelRatio, clock, spread, pointOnly;
+      uniform vec3 accentTint;
       varying vec3 hue;
       varying float brightness;
       void main() {
         vec3 n = normalize(normalMatrix * normal);
         float flicker = .87 + .13 * sin(clock * 1.35 + spark * 22.0);
         brightness = (.36 + .64 * spark) * flicker * (.75 + .25 * abs(n.z));
-        hue = color;
+        hue = accentPoint > .5 ? accentTint : color;
         vec3 p = position * (1.0 + spread * (.16 + .24 * spark)) + normal * spread * .15;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
         gl_PointSize = clamp(pixelRatio * (.85 + 1.60 * pow(spark, 4.0) + pointOnly * .22), 1.0, 5.8);
@@ -220,32 +248,22 @@ function cloudMaterial() {
   });
 }
 
-// The solid assembly and its surface dots share the same transform at every angle.
-export function createCelestialArtifact(symbol, { accent = "#c4cedd", detail = false } = {}) {
+function buildGeometry(symbol, detail) {
   const parts = new CelestialParts(detail);
   buildCelestialParts(parts, symbol, "accent");
-  const materials = new Map();
   const solids = [];
-  const clouds = [];
-  const points = cloudMaterial();
-  for (const [index, assembly] of parts.assemblies.entries()) {
+  const assemblies = parts.assemblies.map(({ group, move, parts }, index) => {
     const meshes = [];
-    for (const [key, shapes] of assembly.parts) {
-      if (!materials.has(key)) materials.set(key, physicalSurface(key, accent, detail));
-      const mesh = new THREE.Mesh(combine(shapes), materials.get(key));
-      assembly.group.add(mesh);
+    for (const [key, shapes] of parts) {
+      const mesh = new THREE.Mesh(combine(shapes), null);
+      group.add(mesh);
       solids.push(mesh);
       meshes.push([key, mesh]);
     }
-    const geometry = sampleSurface(meshes, accent, detail, 89271 + index * 1601);
-    if (geometry) {
-      const cloud = new THREE.Points(geometry, points);
-      cloud.renderOrder = 12;
-      cloud.frustumCulled = false;
-      assembly.group.add(cloud);
-      clouds.push(cloud);
-    }
-  }
+    const cloud = sampleSurface(meshes, detail, 89271 + index * 1601);
+    if (cloud) group.add(new THREE.Points(cloud, null));
+    return { group, move, surfaces: meshes.map(([key, mesh]) => [key, mesh.geometry]), cloud };
+  });
 
   parts.group.updateMatrixWorld(true);
   const center = new THREE.Box3().setFromObject(parts.group).getCenter(new THREE.Vector3());
@@ -261,16 +279,70 @@ export function createCelestialArtifact(symbol, { accent = "#c4cedd", detail = f
   const size = 1 / Math.max(.001, Math.sqrt(radius));
   parts.group.position.copy(center).multiplyScalar(-size);
   parts.group.scale.setScalar(size);
+  return {
+    group: parts.group, assemblies,
+    dispose() {
+      for (const { surfaces, cloud } of assemblies) {
+        for (const [, geometry] of surfaces) geometry.dispose();
+        cloud?.dispose();
+      }
+    },
+  };
+}
+
+// Only immutable vertex buffers are shared. Every marker owns its pose and materials.
+export function createCelestialGeometryCache() {
+  const templates = new Map();
+  return {
+    get(symbol, detail) {
+      const key = symbol + (detail ? "/near" : "/far");
+      if (!templates.has(key)) templates.set(key, buildGeometry(symbol, detail));
+      return templates.get(key);
+    },
+    dispose() {
+      for (const template of templates.values()) template.dispose();
+      templates.clear();
+    },
+  };
+}
+
+// The solid assembly and its surface dots share the same transform at every angle.
+export function createCelestialArtifact(symbol, { accent = "#c4cedd", detail = false, geometryCache } = {}) {
+  const geometry = geometryCache ? geometryCache.get(symbol, detail) : buildGeometry(symbol, detail);
   const group = new THREE.Group();
-  group.add(parts.group);
+  const body = geometry.group.clone(false);
+  group.add(body);
   group.name = symbol;
+  const materials = new Map();
+  const solids = [], clouds = [], sharedSolids = [];
+  const points = cloudMaterial(accent);
+  const assemblies = geometry.assemblies.map(({ group: prototype, surfaces: parts, cloud, move }) => {
+    const assembly = prototype.clone(false);
+    assembly.rotation.copy(prototype.rotation);
+    body.add(assembly);
+    for (const [key, geometry] of parts) {
+      if (!materials.has(key)) materials.set(key, physicalSurface(key, accent, detail));
+      const mesh = new THREE.Mesh(geometry, materials.get(key));
+      assembly.add(mesh);
+      solids.push(mesh);
+      if (Object.hasOwn(surfaces, key) && !mesh.material.transmission) sharedSolids.push(mesh);
+    }
+    if (cloud) {
+      const dots = new THREE.Points(cloud, points);
+      dots.renderOrder = 12;
+      dots.frustumCulled = false;
+      assembly.add(dots);
+      clouds.push(dots);
+    }
+    return { group: assembly, move };
+  });
   group.userData.points = clouds.reduce((sum, cloud) => sum + cloud.geometry.attributes.position.count, 0);
   const colors = [...materials.values()].map(material => [material, material.color.clone(), material.emissive.clone()]);
   const neutral = new THREE.Color("#c8c8c8");
   let lastOpacity = 1;
 
   return {
-    group,
+    group, sharedSolids,
     setMode(mode) {
       solids.forEach(mesh => { mesh.visible = mode !== "cloud"; });
       clouds.forEach(cloud => { cloud.visible = mode !== "solid"; });
@@ -286,7 +358,7 @@ export function createCelestialArtifact(symbol, { accent = "#c4cedd", detail = f
     pose({ yaw = 0, pitch = 0, time = 0, opacity = 1, spread = 0, pixelRatio = 1, focus = 0, still = false } = {}) {
       group.rotation.set(pitch, yaw, 0);
       const energy = .5 + .5 * Math.sin(time * 1.5);
-      if (!still) for (const entry of parts.assemblies) entry.move?.(entry.group, time, energy);
+      if (!still) for (const entry of assemblies) entry.move?.(entry.group, time, energy);
       points.uniforms.pixelRatio.value = pixelRatio;
       points.uniforms.clock.value = time;
       points.uniforms.spread.value = spread;
@@ -304,7 +376,7 @@ export function createCelestialArtifact(symbol, { accent = "#c4cedd", detail = f
       }
     },
     dispose() {
-      [...solids, ...clouds].forEach(object => object.geometry.dispose());
+      if (!geometryCache) geometry.dispose();
       materials.forEach(material => material.dispose());
       points.dispose();
     },
