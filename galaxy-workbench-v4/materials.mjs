@@ -78,6 +78,7 @@ function formatCue(seconds) {
   return [Math.floor(whole / 3600), Math.floor(whole / 60) % 60, whole % 60].map(padded).join(":");
 }
 
+const captionEntities = {amp:"&", lt:"<", gt:">", nbsp:"\u00a0", lrm:"\u200e", rlm:"\u200f"};
 const timeLine = /^((?:\d{1,3}:)?[0-5]\d:[0-5]\d(?:[.,]\d{1,3})?)\s*-->\s*((?:\d{1,3}:)?[0-5]\d:[0-5]\d(?:[.,]\d{1,3})?)(?:\s|$)/;
 
 function analyzeRow(text, inherited = "") {
@@ -97,7 +98,8 @@ export function readEvidence(text, name = "") {
   const lines = raw.split("\n");
   const pdf = pdfExtension.test(name);
   const image = imageExtension.test(name);
-  const sub = !pdf && !image && (/\.(srt|vtt)(?:\s|$)/i.test(name) || /^WEBVTT(?:\s|$)/.test(raw) || lines.some(line => timeLine.test(line.trim())));
+  const webvtt = !pdf && !image && (/\.vtt(?:\s|$)/i.test(name) || /^WEBVTT(?:\s|$)/.test(raw));
+  const sub = webvtt || (!pdf && !image && (/\.srt(?:\s|$)/i.test(name) || lines.some(line => timeLine.test(line.trim()))));
   const rows = [];
   let field = "";
   let page = 0;
@@ -129,7 +131,8 @@ export function readEvidence(text, name = "") {
         index = next;
       }
       if (start < end && caption.length) {
-        const combined = caption.join("\n");
+        const words = caption.join("\n");
+        const combined = webvtt ? words.replace(/&(amp|lt|gt|nbsp|lrm|rlm);/g, (_, key) => captionEntities[key]) : words;
         rows.push({ ...analyzeRow(combined), line, label: formatCue(start), start, end, text: combined });
       }
     } else {
@@ -143,12 +146,12 @@ export function readEvidence(text, name = "") {
   return rows;
 }
 
-export function inspectMaterial(input, name = "") {
+export function inspectMaterial(input, name = "", {detectLinks = true} = {}) {
   const text = input.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
   if (!text.trim()) throw new Error("请加入可读文本、字幕或分享链接");
   if (encoder.encode(text).length > maxTextBytes) throw new Error("文本超过 128 KiB，请选取与当前任务有关的片段");
   if (/(^%PDF|[\u0000-\u0008\u000e-\u001f])/.test(text)) throw new Error("请先将文件导出为可读文本");
-  const links = pdfExtension.test(name) || imageExtension.test(name) ? [] : shareLinks(text);
+  const links = detectLinks && !pdfExtension.test(name) && !imageExtension.test(name) ? shareLinks(text) : [];
   if (links.length) return { kind: "pending", links };
   const rows = readEvidence(text, name);
   if (!rows.length) throw new Error("没有读到有效正文或字幕时间段");
@@ -194,7 +197,11 @@ export function makeAssetFromDraft(draft, source, material, group, id = crypto.r
     body.split("\n").find(line => !line.startsWith("#") && line.trim())?.replace(/^[-*]\s+/, "") || name;
   const common = { id, group, tags: draft.tags || [], source: { type: "material", label: "素材 · " + material.name, path: material.name } };
   if (draft.kind === "Skill 草稿") {
-    if (rows.filter(row => row.role === "step").length < 2) throw new Error("请选中至少两个可核对的步骤，或先保存为 Prompt");
+    if (rows.filter(row => row.role === "step").length < 2) {
+      let original;
+      try { original = parseAssetFile("Skill", "SKILL.md", source.text); } catch {}
+      if (!original || !references.length) throw new Error("请选中至少两个可核对的步骤，或先保存为 Prompt");
+    }
     const declared = normalize(draft.skillName).trim();
     if (!declared) throw new Error("请填写 Skill 调用名。");
     const content = `---\nname: ${declared}\ndescription: ${JSON.stringify(summary.slice(0, 250))}\n---\n\n# ${name}\n\n${body}`;

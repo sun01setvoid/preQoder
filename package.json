@@ -4,7 +4,9 @@
   "private": true,
   "description": "银河永恒：以三维粒子星图管理 Skill、Prompt 和证据资料。",
   "type": "module",
-  "engines": {"node": ">=22"},
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "start": "node scripts/serve.mjs",
     "test": "node scripts/test.mjs",
@@ -13,5 +15,11 @@
     "refresh": "node scripts/refresh-assets.mjs",
     "check": "node scripts/check-release.mjs"
   },
-  "devDependencies": {"playwright": "1.65.1"}
+  "devDependencies": {
+    "playwright": "1.65.1"
+  },
+  "dependencies": {
+    "@mozilla/readability": "0.6.0",
+    "linkedom": "0.18.15"
+  }
 }

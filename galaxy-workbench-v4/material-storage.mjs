@@ -22,7 +22,8 @@ export function materialURL(value) {
 }
 
 function materialBytes(material) {
-  return encoder.encode(material.text).length + encoder.encode(material.url || "").length + (material.preview?.length || 0);
+  return encoder.encode(material.text).length + encoder.encode(material.url || "").length +
+    encoder.encode(material.sourceInfo?.originalUrl || "").length + (material.preview?.length || 0);
 }
 
 export function storageBudget(workspace) {
@@ -34,7 +35,8 @@ export function storageBudget(workspace) {
 function sameMaterial(left, right) {
   return left.type === right.type && (left.type === "pending" ? left.url === right.url :
     left.text === right.text && left.name === right.name && left.url === right.url && left.mediaName === right.mediaName &&
-      left.preview === right.preview);
+      left.preview === right.preview && left.sourceInfo?.originalUrl === right.sourceInfo?.originalUrl &&
+      left.sourceInfo?.evidence === right.sourceInfo?.evidence);
 }
 
 export function storeMaterials(workspace, materials) {

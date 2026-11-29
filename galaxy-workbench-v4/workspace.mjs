@@ -126,6 +126,11 @@ function checkWorkspace(value) {
     if (!nonempty(material.name) || !isText(material.text) || !["text", "pending"].includes(material.type) ||
         (material.preview !== undefined && !validMaterialPreview(material.preview)) ||
         (material.url && !materialURL(material.url))) invalid();
+    const source = material.sourceInfo;
+    if (source !== undefined && (!isRecord(source) || !["web","video"].includes(source.type) ||
+        !["article","subtitles","transcript","description","unavailable","supplemental"].includes(source.evidence) ||
+        (source.originalUrl !== undefined && (!materialURL(source.originalUrl) || source.originalUrl.length > 4096)) ||
+        !["platform","title","author","notice"].every(key => isText(source[key]) && source[key].length <= 300))) invalid();
   }
   for (const route of value.routes) {
     if (!nonempty(route.title) || !isText(route.task) || !isText(route.createdAt) || !isText(route.fingerprint) ||

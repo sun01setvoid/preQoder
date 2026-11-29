@@ -1,0 +1,7 @@
+# Optional local speech recognition worker (Python 3.11+).
+# The runtime reads model weights from the local model directory.
+# CTranslate2 4.6.0 was verified with the project's Windows CPU setup.
+faster-whisper==1.2.1
+ctranslate2==4.6.0
+av==18.1.1
+numpy==2.4.6

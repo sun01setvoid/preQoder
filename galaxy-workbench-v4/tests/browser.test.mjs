@@ -322,6 +322,79 @@ test("视频分享链接留待补正文，生成的任务卡可回查原链接",
   assert.deepEqual(errors, []);
 });
 
+test("视频链接先预览两个草稿，只把已选项和可追溯字幕写入星图", { skip: baseline }, async t => {
+  const { page, errors } = await open(t);
+  const link = "https://b23.tv/BV1ys411472E?p=2#clip";
+  const canonical = "https://www.bilibili.com/video/BV1ys411472E/?p=2";
+  const subtitle = [
+    "WEBVTT", "",
+    "00:00:03.000 --> 00:00:06.000", "第一步，整理材料。", "",
+    "00:00:09.000 --> 00:00:12.000", "第二步，检查证据。", "",
+    "00:00:14.000 --> 00:00:19.000", "只输出清单，注明出处。",
+  ].join("\n");
+  const requests = [];
+  await page.route("**/api/link-preview", route => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({json:{url:canonical, platform:"B 站", type:"video", evidence:"subtitles",
+      title:"视频链接回归示例", author:"样例作者", text:subtitle, notice:""}});
+  });
+  const counts = page.locator(".gw-origin");
+  const originalCount = await counts.textContent();
+  await button(page, "素材提取").click();
+  await page.locator("#gw-material").fill(link);
+  await button(page,"提取草稿").click();
+  const review = page.getByRole("region",{name:"链接识别预览"});
+  await review.getByText("B 站 · 视频字幕 · 样例作者",{exact:true}).waitFor();
+  assert.deepEqual(requests,[{url:link}]);
+  assert.equal(await review.getByRole("link",{name:"打开提交的链接"}).getAttribute("href"),link);
+  assert.equal(await counts.textContent(),originalCount,"预览不写入星图");
+  await review.getByRole("checkbox",{name:"选入 Skill 草稿",exact:true}).check();
+  await review.getByRole("checkbox",{name:"选入 Prompt",exact:true}).uncheck();
+  await review.getByRole("button",{name:"查看 Skill 草稿",exact:true}).click();
+  await page.getByRole("textbox",{name:"名称",exact:true}).fill("已确认的视频操作流程");
+  assert.match(await page.getByRole("textbox",{name:"草稿正文"}).inputValue(),/第一步[\s\S]*第二步/);
+  await page.getByRole("button",{name:"00:00:03",exact:true}).click();
+  assert.match(await page.locator("[data-cue-proof]").innerText(),/00:00:03.*整理材料/);
+  await button(page,"确认加入星图").click();
+  await page.getByRole("heading",{name:"已确认的视频操作流程",exact:true}).waitFor();
+  assert.match(await counts.textContent(),/51 项/);
+  await page.getByText("关联证据 · 3 段",{exact:true}).click();
+  const firstReference = page.locator("details.gw-inline-proof").filter({
+    has: page.locator("summary > span").filter({hasText:/^00:00:03$/}),
+  });
+  await firstReference.locator("summary").click();
+  const anchor = firstReference.getByRole("link",{name:"在原视频打开时间点"});
+  assert.match(await anchor.getAttribute("href"),/[?&]p=2(?:&|$)/);
+  assert.match(await anchor.getAttribute("href"),/[?&]t=3(?:&|$)/);
+  await firstReference.getByRole("button",{name:"打开完整素材"}).click();
+  assert.equal(await review.getByRole("link",{name:"打开提交的链接"}).getAttribute("href"),link);
+  assert.deepEqual(errors,[]);
+});
+
+
+test("仅有简介时，手动审阅保持原文且不会读取简介里的链接", { skip: baseline }, async t => {
+  const { page, errors } = await open(t);
+  const url = "https://www.douyin.com/video/7470752747139222793";
+  const description = "https://example.org/inside-description";
+  const requests = [];
+  await page.route("**/api/link-preview", route => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({json:{url, platform:"抖音", type:"video", evidence:"description",
+      title:"仅有简介的公开视频", author:"样例作者", text:description, notice:"可读取的内容为作品简介。"}});
+  });
+  await button(page,"素材提取").click();
+  await page.locator("#gw-material").fill(url);
+  await button(page,"提取草稿").click();
+  await page.getByText("查看完整原文",{exact:true}).click();
+  await page.getByText(description,{exact:true}).waitFor();
+  await button(page,"用原文手动整理").click();
+  await page.getByRole("textbox",{name:"草稿正文"}).waitFor();
+  assert.deepEqual(requests,[{url}]);
+  assert.match(await page.locator(".gw-origin").textContent(),/50 项/);
+  assert.deepEqual(errors,[]);
+});
+
+
 test("本机 OCR 识别中文截图，刷新后原图预览与识别行仍能复核", { skip: baseline }, async t => {
   const { page, errors } = await open(t);
   const outlets = [];

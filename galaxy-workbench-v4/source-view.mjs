@@ -1,4 +1,5 @@
 import { classificationOptions } from "./taxonomy-view.mjs";
+import { linkEvidenceLabels } from "./link-material.mjs";
 import { evidenceLabels, evidencePageSize, materialExtensions, readEvidence } from "./materials.mjs";
 import { bytesPerMiB, materialURL, maxMaterialLimitMiB, storageBudget } from "./material-storage.mjs";
 import { versionOf } from "./workspace.mjs";
@@ -13,9 +14,13 @@ function rowsFor(material) {
   return materialRows.get(material);
 }
 
-function sourceLink(value) {
-  const url = materialURL(value);
-  return url ? `<a class="gw-material-url" href="${esc(url)}" target="_blank" rel="noreferrer noopener">打开原链接</a>` : "";
+function sourceLink(value, seconds, label = "打开原链接") {
+  const address = materialURL(value);
+  if (!address) return "";
+  const url = new URL(address);
+  const seek = Number.isFinite(seconds) && seconds >= 0 && /(^|\.)bilibili\.com$/i.test(url.hostname);
+  if (seek) url.searchParams.set("t", String(Math.floor(seconds)));
+  return `<a class="gw-material-url" href="${esc(url.href)}" target="_blank" rel="noreferrer noopener">${seek ? "在原视频打开时间点" : label}</a>`;
 }
 
 export function renderReferences(state, references, scope, stepId = "") {
@@ -32,7 +37,7 @@ export function renderReferences(state, references, scope, stepId = "") {
       ${context.length > 1 ? `<ul class="gw-evidence-context">${context.map(row => `<li${row.line === ref.line ? ' aria-current="location"' : ""}><span>${esc(row.label)}</span>${esc(row.text)}</li>`).join("")}</ul>` : ""}
       ${material ? `<button type="button" class="gw-quiet" data-action="open-material" data-value="${esc(material.id)}"
         data-line="${esc(ref.line)}" data-evidence-step="${esc(stepId)}">打开完整素材</button>` : ""}
-      ${sourceLink(ref.url || material?.url)}
+      ${sourceLink(ref.url || material?.url, ref.start)}
     </details>`;
   }).join("");
 }
@@ -41,13 +46,15 @@ function sourceInput(state) {
   const material = state.material;
   return `<div class="gw-panel-content">
     <div class="gw-actions">${action("载入示例字幕", "sample-material")}${action("资料箱", "open-shelf")}</div>
-    ${material.parent ? `<p class="gw-notice">补充原文 · ${esc(material.parent.name)} ${sourceLink(material.parent.url)}</p>` :
+    ${material.parent ? `<p class="gw-notice">补充原文 · ${esc(material.parent.name)} ${sourceLink(material.parent.url)}
+      ${action("读取原链接", "read-link", material.parent.url, "gw-secondary", Boolean(material.reading))}</p>` :
       sourceLink(material.sourceUrl)}
     <label class="gw-field">选取文本、字幕、PDF 或图片<input class="gw-input" data-file="material" type="file" accept="${materialExtensions}"></label>
-    <label class="gw-field">${material.name ? esc(material.name) : "材料文本或链接"}<textarea class="gw-input" id="gw-material" rows="5" maxlength="131072" spellcheck="false" placeholder="粘贴文本、字幕或分享链接"${material.locked ? " readonly" : ""}>${esc(material.input)}</textarea></label>
+    <label class="gw-field">${material.name ? esc(material.name) : "材料文本或链接"}<textarea class="gw-input" id="gw-material" rows="5" maxlength="131072" spellcheck="false" placeholder="粘贴普通网页、抖音或 B 站分享链接，也可以粘贴正文或字幕"${material.locked ? " readonly" : ""}>${esc(material.input)}</textarea></label>
     ${material.reading ? `<p class="gw-muted" data-material-reading role="status">${esc(material.reading)}</p>` : ""}
     <div class="gw-actions">${action("提取草稿", "extract-material", "", "gw-primary", Boolean(material.reading))}
-      ${material.locked ? action("清空并粘贴文本", "reset-material", "", "gw-quiet") : ""}</div>
+      ${material.reading ? action("取消读取", "cancel-link-reading", "", "gw-quiet") : ""}
+      ${material.locked ? action(material.linkPreview ? "读取另一个链接或素材" : "清空并粘贴文本", "reset-material", "", "gw-quiet") : ""}</div>
   </div>`;
 }
 
@@ -87,6 +94,35 @@ function reviewEvidence(material) {
   </section>`;
 }
 
+function renderLinkPreview(material) {
+  const source = material.sourceInfo;
+  if (!source) return "";
+  const preview = material.linkPreview;
+  const candidates = preview?.candidates || [];
+  const metadata = [source.platform, linkEvidenceLabels[source.evidence], source.author].filter(Boolean).join(" · ");
+  const cards = candidates.map(({id,label,selected,draft}) => `<li class="gw-evidence-row">
+    <div class="gw-evidence-tools">
+      <label class="gw-scan-choice"><input type="checkbox" data-link-candidate="${esc(id)}" aria-label="选入 ${esc(draft.kind)}"${selected ? " checked" : ""}> ${esc(draft.kind)}</label>
+      <button type="button" class="gw-quiet" data-action="select-link-draft" data-value="${esc(id)}"
+        aria-pressed="${preview.active === id}" aria-label="查看 ${draft.kind === "Prompt" ? "Prompt 草稿" : "Skill 草稿"}">查看与编辑</button>
+    </div>
+    <strong>${esc(draft.title)}</strong>
+    <p class="gw-muted">${esc(label)} · ${draft.selected.length} 段原文</p>
+  </li>`).join("");
+  return `<section class="gw-review" aria-label="链接识别预览">
+    <div class="gw-review-top"><strong>${preview ? "识别预览" : "原文来源"}</strong>${sourceLink(material.sourceUrl)}</div>
+    ${sourceLink(source.originalUrl, undefined, "打开提交的链接")}
+    <p>${esc(source.title)}</p>
+    <p class="gw-muted">${esc(metadata)}</p>
+    ${source.notice ? `<p class="gw-notice">${esc(source.notice)}</p>` : ""}
+    ${cards ? `<ul class="gw-evidence-list">${cards}</ul><p class="gw-muted">已选 ${candidates.filter(item=>item.selected).length} 项。确认后加入星图。</p>` :
+      preview?.raw ? `<details data-keep="link-raw"><summary>查看完整原文</summary>
+        <p class="gw-proof gw-content">${esc(preview.raw.text)}</p></details>
+        ${action("用原文手动整理", "use-link-text", "", "gw-secondary")}` :
+        preview ? '<p class="gw-muted">可补入可访问的正文、字幕或识别结果继续整理。</p>' : ""}
+  </section>`;
+}
+
 export function renderSource(state, tree) {
   const material = state.material;
   const analysis = material.analysis;
@@ -94,21 +130,24 @@ export function renderSource(state, tree) {
   const target = material.target && state.route?.task === material.target.task ?
     state.route.steps.find(step => step.id === material.target.stepId) : undefined;
   const targetLabel = target ? `<p class="gw-notice">将补齐 · ${esc(target.title)}</p>` : "";
-  const top = heading("从素材提取", "从文本、字幕、PDF 或图片选原文证据，生成可修改的草稿。") + targetLabel;
+  const top = heading("从素材提取", "读取普通网页、抖音或 B 站视频，预览 Skill 和 Prompt 后加入星图。也可选取本机素材。") + targetLabel;
+  const linkPreview = renderLinkPreview(material);
   const preview = material.preview ? `<details data-keep="source-image"><summary>核对源图</summary>
     <img class="gw-source-image" src="${esc(material.preview)}" alt="OCR 识别所用图片">
     <p class="gw-muted">识别文字可在原始输入里校正。保存时保留可核对的图片预览。</p>
   </details>` : "";
   const error = material.error ? `<p class="gw-alert" role="alert">${esc(material.error)}</p>` : "";
   if (analysis?.kind === "pending") {
-    return top + sourceInput(state) + error +
+    return top + sourceInput(state) + error + linkPreview +
       `<div class="gw-notice"><strong>待补正文或字幕</strong><ul class="gw-inline-list">${analysis.links.map(link =>
-        `<li>${esc(link.platform)} · ${esc(link.name)}<br><code class="gw-content">${esc(link.url)}</code></li>`).join("")}</ul></div>
+        `<li>${esc(link.platform)} · ${esc(link.name)}<br><code class="gw-content">${esc(link.url)}</code>
+          ${action("读取此链接", "read-link", link.url, "gw-secondary", Boolean(material.reading))}</li>`).join("")}</ul></div>
       ${action("保存到资料箱", "save-pending", "", "gw-primary", Boolean(material.reading))}`;
   }
-  if (!draft) return top + sourceInput(state) + preview + error;
+  if (!draft) return top + sourceInput(state) + preview + linkPreview + error;
   const isDirty = material.input !== analysis.input;
   const cannotSave = isDirty || Boolean(material.reading);
+  const hasCandidates = Boolean(material.linkPreview?.candidates.length);
   const related = [...tree.assets.values()].filter(asset => asset.kind === "Skill" && !asset.draft && !asset.missing)
     .map(asset => `<option value="${esc(asset.id)}"${choose(draft.related === asset.id)}>${esc(versionOf(asset).title + " · " + asset.source.label)}</option>`).join("");
   const video = material.video ? `<div class="gw-panel-content">
@@ -116,15 +155,15 @@ export function renderSource(state, tree) {
     <p class="gw-muted">${esc(material.video.name)} ${action("移除视频", "remove-video", "", "gw-quiet")}</p></div>` : "";
   const videoInput = analysis.rows.some(row => row.start !== null) ?
     '<label class="gw-field">附加本机视频（可选）<input class="gw-input" data-file="video" type="file" accept="video/*"></label>' : "";
-  return top + `<details data-keep="material-input"><summary>查看原始输入</summary>${sourceInput(state)}</details>` + preview + error +
+  return top + linkPreview + `<details data-keep="material-input"><summary>查看原始输入</summary>${sourceInput(state)}</details>` + preview + error +
     `${videoInput}
     ${video}
     ${reviewEvidence(material)}
     <p class="gw-kicker">待审阅草稿</p>
     <label class="gw-field">名称<input class="gw-input" id="gw-draft-title" maxlength="72" value="${esc(draft.title)}"></label>
     <div class="gw-filters">
-      <label class="gw-field">保存为<select class="gw-input" id="gw-draft-kind">${["Prompt", "Skill 草稿", "关联资料"].map(kind =>
-        `<option${choose(draft.kind === kind)}>${esc(kind)}</option>`).join("")}</select></label>
+      ${hasCandidates ? "" : `<label class="gw-field">保存为<select class="gw-input" id="gw-draft-kind">${["Prompt", "Skill 草稿", "关联资料"].map(kind =>
+        `<option${choose(draft.kind === kind)}>${esc(kind)}</option>`).join("")}</select></label>`}
       <label class="gw-field">关联 Skill<select class="gw-input" id="gw-draft-related"><option value="">不指定</option>${related}</select></label>
     </div>
     ${draft.kind !== "关联资料" ? `<label class="gw-field">归入分类<select class="gw-input" id="gw-draft-group">${classificationOptions(state.workspace, draft.group)}</select></label>` : ""}
@@ -134,7 +173,9 @@ export function renderSource(state, tree) {
     <p class="gw-alert" data-material-dirty${isDirty ? "" : " hidden"}>原始输入已经修改，请重新提取。</p>
     <div class="gw-actions gw-draft-footer">
       ${material.draftError ? `<p class="gw-alert gw-draft-error" role="alert">${esc(material.draftError)}</p>` : ""}
-      ${action(target && draft.kind === "Prompt" ? "保存并补齐步骤" : "确认保存", "save-draft", "", "gw-primary", cannotSave)}
+      ${hasCandidates ? action("确认加入星图", "save-link-drafts", "", "gw-primary",
+        cannotSave || !material.linkPreview.candidates.some(candidate=>candidate.selected)) :
+        action(target && draft.kind === "Prompt" ? "保存并补齐步骤" : "确认保存", "save-draft", "", "gw-primary", cannotSave)}
       ${action("用所选证据重组正文", "recompose-draft", "", "gw-secondary", cannotSave)}
       ${action("只保存原文", "save-raw-material", "", "gw-quiet", cannotSave)}
     </div>`;

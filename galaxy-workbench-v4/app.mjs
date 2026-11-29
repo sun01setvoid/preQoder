@@ -370,7 +370,8 @@ async function copy(text, fallback) {
 }
 
 const {
-  analyzeInput, clearVideo, draftCommit, editInput, focusEvidence, loadMaterial, loadDemo, readSource, resetInput, savePending, showCue, useVideo,
+  analyzeInput, cancelReading, clearVideo, draftCommit, editInput, focusEvidence, loadMaterial, loadDemo,
+  readLink, readSource, resetInput, savePending, selectLinkDraft, showCue, toggleLinkDraft, useLinkText, useVideo,
 } = createMaterialActions(state, { panel, render, renderPanel, renderGraph: chart.render, say, activate, commit, hasCurrentRoute, getStep, fillStep, navigateMap });
 const { readBatch, cancelBatch, saveBatch, saveLimit } = createBatchActions(state, { panel, renderPanel, commit });
 
@@ -505,6 +506,11 @@ const handlers = {
   "sample-material": loadDemo,
   "reset-material": resetInput,
   "extract-material": analyzeInput,
+  "read-link": readLink,
+  "cancel-link-reading": cancelReading,
+  "select-link-draft": selectLinkDraft,
+  "save-link-drafts": () => draftCommit("link"),
+  "use-link-text": useLinkText,
   "save-pending": savePending,
   "save-draft": () => draftCommit("draft"),
   "save-raw-material": () => draftCommit("raw"),
@@ -738,7 +744,9 @@ panel.addEventListener("change", event => {
     else if (input.dataset.file === "video") useVideo(file);
     return;
   }
-  if (input.hasAttribute("data-batch-index")) {
+  if (input.hasAttribute("data-link-candidate")) {
+    toggleLinkDraft(input.dataset.linkCandidate, input.checked);
+  } else if (input.hasAttribute("data-batch-index")) {
     const item = state.batch?.items.find(item => item.index === Number(input.dataset.batchIndex));
     if (!item) return;
     item.selected = input.checked;
