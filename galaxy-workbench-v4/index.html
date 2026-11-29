@@ -8,18 +8,18 @@
   <script type="importmap" data-release-modules>
 {
     "imports": {
-        "./app.mjs": "./app.mjs?v=b2ff9811a6c8",
+        "./app.mjs": "./app.mjs?v=a32638a29d0b",
         "./artifact-kinds.mjs": "./artifact-kinds.mjs?v=2ed5c1c18daa",
         "./artifact-lab.mjs": "./artifact-lab.mjs?v=3ca6072a8ce2",
         "./artifact-surfaces.mjs": "./artifact-surfaces.mjs?v=d89147127c35",
-        "./artifact-versions.mjs": "./artifact-versions.mjs?v=64a4e3b63a1a",
+        "./artifact-versions.mjs": "./artifact-versions.mjs?v=35513c9206c6",
         "./astral-artifacts.mjs": "./astral-artifacts.mjs?v=0e4774e56132",
         "./batch-controller.mjs": "./batch-controller.mjs?v=698b122c8b82",
         "./catalog.mjs": "./catalog.mjs?v=8889b7117b02",
         "./celestial-kinds.mjs": "./celestial-kinds.mjs?v=6cb9314131e5",
-        "./celestial-model.mjs": "./celestial-model.mjs?v=4caa14c995da",
+        "./celestial-model.mjs": "./celestial-model.mjs?v=8324de9cee65",
         "./celestial-shapes.mjs": "./celestial-shapes.mjs?v=90d4fcb9a2f0",
-        "./cosmic-structure.mjs": "./cosmic-structure.mjs?v=103312af47eb",
+        "./cosmic-structure.mjs": "./cosmic-structure.mjs?v=8cc04549fdde",
         "./functional-artifacts.mjs": "./functional-artifacts.mjs?v=457d2de2245e",
         "./galaxy-density.mjs": "./galaxy-density.mjs?v=9c8469d39c0d",
         "./galaxy-exhibit.mjs": "./galaxy-exhibit.mjs?v=e9104ab5a20a",
@@ -29,34 +29,42 @@
         "./icons.mjs": "./icons.mjs?v=44e64c381da1",
         "./library-view.mjs": "./library-view.mjs?v=3592d0ed0312",
         "./library.mjs": "./library.mjs?v=250955303c1c",
+        "./link-material.mjs": "./link-material.mjs?v=58b24be32e03",
         "./locations.mjs": "./locations.mjs?v=ddfa0d3763c4",
-        "./material-controller.mjs": "./material-controller.mjs?v=e8d75401fcb0",
-        "./material-storage.mjs": "./material-storage.mjs?v=fb63dcbc57d7",
-        "./materials.mjs": "./materials.mjs?v=dcf2dcac451a",
+        "./material-controller.mjs": "./material-controller.mjs?v=70d19a7948ec",
+        "./material-storage.mjs": "./material-storage.mjs?v=67fa99eb54a8",
+        "./materials.mjs": "./materials.mjs?v=846cc54c8b5a",
+        "./ocr-layout.mjs": "./ocr-layout.mjs?v=4b828668f19f",
         "./package-files.mjs": "./package-files.mjs?v=b7c198e9bb12",
+        "./paddle-video-ocr.mjs": "./paddle-video-ocr.mjs?v=53020e0fd209",
         "./pdf-text.mjs": "./pdf-text.mjs?v=12d1b96cef81",
-        "./photo-text.mjs": "./photo-text.mjs?v=3beba793c607",
+        "./photo-text.mjs": "./photo-text.mjs?v=538a49cce22f",
         "./prompt-template.mjs": "./prompt-template.mjs?v=49d8e121c137",
         "./revision-diff.mjs": "./revision-diff.mjs?v=7f49d35d06a3",
         "./route-view.mjs": "./route-view.mjs?v=22ac2afb35a8",
         "./route.mjs": "./route.mjs?v=4a56b0f29c82",
         "./sky.mjs": "./sky.mjs?v=e7c64f794551",
-        "./source-view.mjs": "./source-view.mjs?v=063ff56df609",
-        "./space-scene.mjs": "./space-scene.mjs?v=e826fa10de6f",
-        "./star-map.mjs": "./star-map.mjs?v=873578bc1757",
+        "./source-view.mjs": "./source-view.mjs?v=3b5f73f7d067",
+        "./space-scene.mjs": "./space-scene.mjs?v=750fcf18ba8d",
+        "./star-map.mjs": "./star-map.mjs?v=849315e9d740",
         "./taxonomy-controller.mjs": "./taxonomy-controller.mjs?v=017e1b1c0f66",
         "./taxonomy-view.mjs": "./taxonomy-view.mjs?v=fa2b80d1cc45",
         "./taxonomy.mjs": "./taxonomy.mjs?v=8226564f5242",
         "./ui.mjs": "./ui.mjs?v=bc6eb219caac",
+        "./video-frame-scan-worker.mjs": "./video-frame-scan-worker.mjs?v=36f4be44a2c4",
+        "./video-frame-scan.mjs": "./video-frame-scan.mjs?v=abf71efdcffe",
+        "./video-keyframes.mjs": "./video-keyframes.mjs?v=fc456b25dddb",
+        "./video-material.mjs": "./video-material.mjs?v=08a4b59cfe0c",
+        "./video-text.mjs": "./video-text.mjs?v=14642c54f033",
         "./workbench-view.mjs": "./workbench-view.mjs?v=529d71d0a5a1",
-        "./workspace.mjs": "./workspace.mjs?v=59a11080666f"
+        "./workspace.mjs": "./workspace.mjs?v=db92a90653e1"
     }
 }
   </script>
   <title>银河永恒 · 个人 Skill 星图</title>
   <link rel="modulepreload" href="./vendor/three/three.module.js">
   <link rel="icon" type="image/svg+xml" href="./assets/galaxy-mark.svg">
-  <link rel="stylesheet" href="./styles.css?v=53a867e44f19">
+  <link rel="stylesheet" href="./styles.css?v=7fdd48715cc9">
   <link rel="stylesheet" href="./cinematic.css?v=b5569a79741f">
   <link rel="stylesheet" href="./icons.css?v=7e477143ec14">
   <link rel="stylesheet" href="./sculpture.css?v=831c2dcbb357">
@@ -127,6 +135,6 @@
   <div class="gw-exhibit" aria-label="星仪天枢展览" hidden></div>
   <div class="gw-visually-hidden" aria-live="polite" data-announcement></div>
 </section>
-<script type="module" src="./app.mjs?v=b2ff9811a6c8"></script>
+<script type="module" src="./app.mjs?v=a32638a29d0b"></script>
 </body>
 </html>
