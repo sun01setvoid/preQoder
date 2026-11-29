@@ -395,6 +395,44 @@ test("仅有简介时，手动审阅保持原文且不会读取简介里的链�
 });
 
 
+test("无声视频可从之后出现的画面提取 Prompt，确认后保留画面证据", { skip: baseline }, async t => {
+  const { page, errors } = await open(t);
+  await button(page,"素材提取").click();
+  await page.locator('[data-file="video-ocr"]').setInputFiles(join(materialFixtures,"video-screen-prompt.webm"), {timeout:5000});
+  const review = page.getByRole("region",{name:"视频识别预览"});
+  await review.getByText("本机视频 · 画面 OCR",{exact:true}).waitFor({timeout:65000});
+  assert.match(await review.innerText(),/原画面里的 Prompt/);
+  const sourceDraft = await page.getByRole("textbox",{name:"草稿正文"}).inputValue();
+  assert.match(sourceDraft,/You are the event editor[\s\S]*Return only JSON/i);
+  const row = page.locator(".gw-evidence-row").filter({hasText:/You are the event editor/i});
+  await row.getByRole("button",{name:/00:00:0[12].*画面/}).click();
+  const screenshot = page.getByRole("img",{name:"视频证据截图"});
+  await screenshot.waitFor();
+  assert.match(await screenshot.getAttribute("src"),/^data:image\/(?:webp|png);base64,/);
+  assert.match(await page.locator(".gw-origin").textContent(),/50 项/,"预览未入库");
+  await button(page,"确认加入星图").click();
+  await page.getByText("关联证据 · 2 段",{exact:true}).waitFor();
+  await page.reload();
+  await page.locator("#gw-query").fill("video-screen-prompt");
+  await page.locator("[data-search-results]").getByRole("button",{name:/video-screen-prompt/i}).click();
+  await page.getByText("关联证据 · 2 段",{exact:true}).click();
+  assert.match(await page.locator(".gw-origin").textContent(),/51 项/);
+  const proof = page.locator("details.gw-inline-proof").filter({
+    has:page.locator("summary > span").filter({hasText:/00:00:0[12].*画面/}),
+  }).first();
+  await proof.locator("summary").click();
+  await proof.getByRole("button",{name:"打开完整素材"}).click();
+  await screenshot.waitFor();
+  const confirmedFrame = await screenshot.getAttribute("src");
+  const openingSlide = page.locator(".gw-evidence-row").filter({hasText:/Workshop slide/i});
+  await openingSlide.getByRole("button",{name:/00:00:00.*画面/}).click();
+  const reusableFrame = await screenshot.getAttribute("src");
+  assert.match(reusableFrame,/^data:image\/(?:webp|png);base64,/);
+  assert.notEqual(reusableFrame,confirmedFrame);
+  assert.deepEqual(errors,[]);
+});
+
+
 test("本机 OCR 识别中文截图，刷新后原图预览与识别行仍能复核", { skip: baseline }, async t => {
   const { page, errors } = await open(t);
   const outlets = [];

@@ -35,25 +35,56 @@ function cleanText(text) {
     .replace(/([：；]) +/g, "$1")).join("\n").trim();
 }
 
-export async function readPhoto(file, progress) {
-  const preview = await makePreview(file);
-  const { createWorker, OEM, PSM } = (await import("./vendor/ocr/tesseract.esm.min.js")).default;
+export async function withTextRecognizer(use, { signal, progress, sparse = false } = {}) {
+  signal?.throwIfAborted();
+  let fail;
+  const failure = new Promise((_, reject) => { fail = reject; });
+  const wait = pending => Promise.race([pending, failure]);
+  const abort = () => fail(signal.reason);
+  signal?.addEventListener("abort", abort, { once: true });
+
   let worker;
+  let closed = false;
+  const terminate = instance => instance.terminate().catch(() => {});
   try {
-    worker = await createWorker(["chi_sim", "eng"], OEM.LSTM_ONLY, {
+    const { default: { createWorker, OEM, PSM } } = await wait(import("./vendor/ocr/tesseract.esm.min.js"));
+    signal?.throwIfAborted();
+    const recognizer = await wait(createWorker(["chi_sim", "eng"], OEM.LSTM_ONLY, {
       workerPath: new URL("worker.min.js", vendor).href, corePath: vendor.href, langPath: vendor.href,
       workerBlobURL: false, cacheMethod: "none",
-      logger(message) {
-        if (message.status === "recognizing text") progress?.(`识别文字 ${Math.round(message.progress * 100)}%`);
+      errorHandler(error) {
+        fail(new Error("无法启动或运行本地文字识别。", { cause: error }));
       },
+      logger(message) {
+        if (!closed && !signal?.aborted && message.status === "recognizing text") progress?.(message.progress);
+      },
+    }).then(async instance => {
+      // Tesseract exposes its worker once initialization completes.
+      if (closed) await terminate(instance);
+      else worker = instance;
+      return instance;
+    }));
+    signal?.throwIfAborted();
+    await wait(recognizer.setParameters({ tessedit_pageseg_mode: sparse ? PSM.SPARSE_TEXT : PSM.AUTO }));
+    return await use(async image => {
+      signal?.throwIfAborted();
+      const { data } = await wait(recognizer.recognize(image));
+      signal?.throwIfAborted();
+      const text = cleanText(data.text);
+      return /[\p{Letter}\p{Number}]/u.test(text) ? text : "";
     });
-    await worker.setParameters({ tessedit_pageseg_mode: PSM.AUTO });
-    const { data } = await worker.recognize(file);
-    const text = cleanText(data.text);
-    if (!/[\p{Letter}\p{Number}]/u.test(text)) throw new Error("图片中没有识别到文字。可裁剪文字区域后重试。");
-    return { text, preview };
   } finally {
-    if (worker) await worker.terminate().catch(() => {});
+    closed = true;
+    signal?.removeEventListener("abort", abort);
+    if (worker) await terminate(worker);
   }
 }
 
+export async function readPhoto(file, progress) {
+  const preview = await makePreview(file);
+  const text = await withTextRecognizer(recognize => recognize(file), {
+    progress: fraction => progress?.("识别文字 " + Math.round(fraction * 100) + "%"),
+  });
+  if (!text) throw new Error("图片中没有识别到文字。可裁剪文字区域后重试。");
+  return { text, preview };
+}

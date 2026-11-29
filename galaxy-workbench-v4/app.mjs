@@ -371,7 +371,7 @@ async function copy(text, fallback) {
 
 const {
   analyzeInput, cancelReading, clearVideo, draftCommit, editInput, focusEvidence, loadMaterial, loadDemo,
-  readLink, readSource, resetInput, savePending, selectLinkDraft, showCue, toggleLinkDraft, useLinkText, useVideo,
+  readLink, readSource, readVideoFile, resetInput, savePending, selectLinkDraft, showCue, toggleLinkDraft, useLinkText, useVideo,
 } = createMaterialActions(state, { panel, render, renderPanel, renderGraph: chart.render, say, activate, commit, hasCurrentRoute, getStep, fillStep, navigateMap });
 const { readBatch, cancelBatch, saveBatch, saveLimit } = createBatchActions(state, { panel, renderPanel, commit });
 
@@ -663,6 +663,8 @@ panel.addEventListener("input", event => {
     syncTaskInput();
   } else if (input.id === "gw-material") {
     editInput(input.value);
+  } else if (input.id === "gw-picture-time") {
+    state.material.pictureTime = input.value;
   } else if (input.id === "gw-prompt-scene") {
     const asset = tree.assets.get(state.selected);
     const current = versionOf(asset);
@@ -742,6 +744,7 @@ panel.addEventListener("change", event => {
     else if (input.dataset.file === "material-batch") readBatch(Array.from(input.files));
     else if (input.dataset.file === "backup") readBackup(file);
     else if (input.dataset.file === "video") useVideo(file);
+    else if (input.dataset.file === "video-ocr") readVideoFile(file);
     return;
   }
   if (input.hasAttribute("data-link-candidate")) {

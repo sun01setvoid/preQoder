@@ -56,3 +56,43 @@ test("same-origin JSON link preview reads publicly addressed sources without mut
   assert.equal((await response.json()).text, "使用示例");
   assert.deepEqual(reads, ["https://example.com/tutorial"]);
 });
+
+test("picture link preview returns bounded, uncached video bytes to the same origin", async t => {
+  const media = Buffer.from("000000146674797069736f6d0000000069736f6d", "hex");
+  const reads = [];
+  const server = await createWorkbenchServer({
+    readLink: async (url, {mode}) => {
+      reads.push({url: url.href, mode});
+      if (url.pathname === "/html") return {body: Buffer.from("<html>verification</html>"), contentType: "video/mp4"};
+      if (url.pathname === "/large") return {body: Buffer.alloc(32 * 1024 * 1024 + 1), contentType: "video/mp4"};
+      return {body: media, contentType: "application/octet-stream"};
+    },
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const origin = "http://127.0.0.1:" + server.address().port;
+  const submit = (url, headers = {}) => fetch(origin + "/api/link-preview", {
+    method: "POST", headers: {"Content-Type": "application/json", Origin: origin, ...headers},
+    body: JSON.stringify({url, mode: "picture"}),
+  });
+  const video = "https://www.bilibili.com/video/BV1ys411472E/?p=2";
+  assert.equal((await submit(video, {Origin: "https://outside.example"})).status, 403);
+  assert.equal((await submit("http://127.0.0.1/")).status, 403);
+  assert.deepEqual(reads, []);
+
+  const preview = await submit(video);
+  assert.deepEqual(reads, [{url: video, mode: "picture"}]);
+  assert.equal(preview.status, 200);
+  assert.equal(preview.headers.get("content-type"), "video/mp4");
+  assert.equal(preview.headers.get("cache-control"), "no-store");
+  assert.equal(preview.headers.get("x-content-type-options"), "nosniff");
+  assert.deepEqual(Buffer.from(await preview.arrayBuffer()), media);
+
+  for (const [path, status] of [["html", 502], ["large", 413]]) {
+    const error = await submit("https://www.bilibili.com/" + path);
+    assert.equal(error.status, status);
+    assert.match(error.headers.get("content-type"), /^application\/json/);
+    assert.ok((await error.json()).error);
+  }
+});

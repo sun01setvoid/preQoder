@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { makeAssetFromDraft } from "../materials.mjs";
 import { prepareLinkMaterial } from "../link-material.mjs";
+import { addVideoPictures } from "../video-material.mjs";
 
 const source = {url:"https://example.com/guide",platform:"网页",type:"web",evidence:"article",title:"整理文档",author:"",notice:""};
 test("an actual tutorial proposes independent Prompt and Skill previews with linked evidence", () => {
@@ -26,6 +27,44 @@ test("preserves timestamp anchors for actual video speech and qualifies descript
   assert.deepEqual(asset.versions[0].references.map(r=>r.start),[1,4,9]);
   assert.match(asset.versions[0].references[0].text, /A & B/);
   assert.deepEqual(prepareLinkMaterial({...timed,evidence:"description",text:"欢迎频道，记得关注。"}).candidates,[]);
+});
+
+test("video frames preserve a complete on-screen Prompt separately from speech", () => {
+  const video = {...source,platform:"B 站",type:"video",evidence:"transcript",text:
+    "WEBVTT\n\n00:00:08.000 --> 00:00:11.000\nThanks for watching."};
+  const scan = {sampled:3,frames:[{start:4.25,text:"提示词\n你是活动编辑。\n只输出中文 JSON。",preview:"data:image/webp;base64,AAAA"}]};
+  const {source:merged,pictures} = addVideoPictures(video,scan);
+  const {analysis,candidates} = prepareLinkMaterial(merged);
+  const prompt = candidates.find(candidate => candidate.id === "prompt");
+  assert.equal(merged.evidence,"transcript");
+  assert.equal(prompt.label,"原画面里的 Prompt");
+  assert.equal(prompt.draft.body,"你是活动编辑。\n只输出中文 JSON。");
+  assert.equal(pictures[0].start,4.25);
+  const chosen = analysis.rows.filter(row=>prompt.draft.selected.includes(row.line));
+  assert.deepEqual(chosen.map(row=>[row.channel,row.start]),[["picture",4.25],["picture",4.25]]);
+  assert.ok(analysis.rows.some(row=>row.text==="Thanks for watching." && !row.channel));
+});
+
+test("prefers a requested frame containing a shorter Prompt over other sampled prompts", () => {
+  const video = {...source,platform:"本机视频",type:"video",url:"",evidence:"unavailable",text:""};
+  const frames = [
+    {start:1,text:"Prompt:\nYou are an editor.\nReturn plain text.\nKeep every reference."},
+    {start:4.25,text:"Prompt:\nOnly return an integer."},
+  ];
+  const {source:merged} = addVideoPictures(video,{sampled:2,frames,focusTime:4.25});
+  const {analysis,candidates} = prepareLinkMaterial(merged);
+  assert.equal(candidates[0].draft.body,"Only return an integer.");
+  assert.equal(analysis.rows.find(row=>candidates[0].draft.selected.includes(row.line)).start,4.25);
+});
+
+test("a visible watermark does not displace a Prompt present in the video description", () => {
+  const video = {...source,platform:"B 站",type:"video",evidence:"description",
+    text:"提示词\n你是编辑。\n\n请保留原文引用。"};
+  const {source:merged} = addVideoPictures(video,{sampled:1,frames:[{start:4.25,text:"工作坊频道标识"}]});
+  const {analysis,candidates} = prepareLinkMaterial(merged);
+  assert.equal(candidates[0].draft.body,"你是编辑。\n请保留原文引用。");
+  assert.ok(analysis.rows.some(row=>row.channel === "description" && row.start === null));
+  assert.ok(analysis.rows.some(row=>row.channel === "picture" && row.start === 4.25));
 });
 
 test("a linked SKILL.md keeps its declared name and source body even with no numbered steps", () => {

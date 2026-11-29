@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import { brotliDecompress, gunzip, inflate } from "node:zlib";
 
 const MiB = 1024 * 1024;
+export const linkMediaBytes = 32 * MiB;
 const payloadLimit = 8192;
 const allowedHeaders = new Set(["accept", "accept-language", "referer", "user-agent"]);
 const redirectStatuses = new Set([301, 302, 303, 307, 308]);
@@ -35,6 +36,25 @@ const deadline = () => new LinkReadError("读取或转录超时。可重试，�
 const upstreamError = () => new LinkReadError("来源当前未返回可读取内容。请核对原链接或补充正文和字幕。");
 const stripBrackets = value => value.replace(/^\[|\]$/g, "");
 const hostName = url => stripBrackets(url.hostname).toLowerCase().replace(/\.$/, "");
+const webmDocType = Buffer.from("4282847765626d", "hex");
+
+export function checkedVideoPicture(resource) {
+  const {body, contentType} = resource || {};
+  if (Buffer.isBuffer(body) && body.length > linkMediaBytes) {
+    throw new LinkReadError("视频文件超过 32 MiB 读取上限。可上传你有权使用的视频片段。", 413);
+  }
+  const type = String(contentType || "").split(";", 1)[0].trim().toLowerCase();
+  const generic = !type || type === "application/octet-stream";
+  if (Buffer.isBuffer(body) && body.length >= 16 && (generic || type === "video/mp4") &&
+      body.toString("latin1", 4, 8) === "ftyp" && body.readUInt32BE() >= 16 && body.readUInt32BE() <= body.length) {
+    return {body, contentType: "video/mp4"};
+  }
+  if (Buffer.isBuffer(body) && body.length >= 12 && (generic || type === "video/webm") &&
+      body.readUInt32BE() === 0x1a45dfa3 && body.subarray(4, 256).includes(webmDocType)) {
+    return {body, contentType: "video/webm"};
+  }
+  throw new LinkReadError("平台未返回可读取的 MP4 或 WebM 视频。可上传你有权使用的视频文件。");
+}
 
 export function isPublicAddress(value) {
   const address = stripBrackets(value);
@@ -88,7 +108,7 @@ const decompress = {gzip:promisify(gunzip), deflate:promisify(inflate), br:promi
 
 export async function readPublicResource(value, {maxBytes = 2 * MiB, headers = {}, allowHosts, signal: outer} = {}) {
   let url = publicSourceURL(value, allowHosts);
-  const limit = Math.min(maxBytes, 32 * MiB);
+  const limit = Math.min(maxBytes, linkMediaBytes);
   const time = AbortSignal.timeout(limit > 2 * MiB ? 40000 : 14000);
   const signal = outer ? AbortSignal.any([outer, time]) : time;
   const requestHeaders = {
@@ -145,14 +165,15 @@ export async function readPublicResource(value, {maxBytes = 2 * MiB, headers = {
   }
 }
 
-async function readLinkDefault(url, {signal}) {
-  const [{readSourceLink}, {isLocalTranscriptionAvailable, transcribeLinkMedia}] = await Promise.all([
+async function readLinkDefault(url, {signal, mode}) {
+  const [{readSourceLink}, transcription] = await Promise.all([
     import("./link-sources.mjs"),
-    import("./link-transcribe.mjs"),
+    mode === "picture" ? undefined : import("./link-transcribe.mjs"),
   ]);
   return readSourceLink(url, {
+    mode,
     read: (target, options) => readPublicResource(target, {...options, signal}),
-    transcribe: isLocalTranscriptionAvailable() ? bytes => transcribeLinkMedia(bytes,{signal}) : undefined,
+    transcribe: transcription?.isLocalTranscriptionAvailable() ? bytes => transcription.transcribeLinkMedia(bytes,{signal}) : undefined,
   });
 }
 
@@ -190,8 +211,17 @@ export function createLinkPreviewHandler(readLink = readLinkDefault) {
         throw new LinkReadError("链接请求格式无效。",400);
       }
       const url = publicSourceURL(payload?.url);
-      const result = await readLink(url, {signal});
+      const mode = payload?.mode === "picture" ? "picture" : undefined;
+      const result = await readLink(url, {signal, mode});
       signal.throwIfAborted();
+      if (mode === "picture") {
+        const {body, contentType} = checkedVideoPicture(result);
+        if (!res.destroyed) res.writeHead(200, {
+          "Content-Type": contentType, "Content-Length": body.length,
+          "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+        }).end(body);
+        return;
+      }
       send(200, result);
     } catch (error) {
       if (error.status === 413) req.resume();

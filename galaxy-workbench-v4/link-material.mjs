@@ -4,10 +4,10 @@ import { composeDraft, inspectMaterial } from "./materials.mjs";
 
 export const linkEvidenceLabels = {
   article: "网页正文", subtitles: "视频字幕", transcript: "音轨转录", description: "视频简介", unavailable: "待补原文",
-  supplemental: "手动补充",
+  supplemental: "手动补充", frames:"画面 OCR",
 };
 
-const promptLabel = /^(?:#{1,6}\s+)?(?:(?:system\s+|user\s+)?prompt(?:\s+template)?|(?:系统)?提示词(?:模板|示例)?)(?:[：:]\s*(.*))?$/i;
+const promptLabel = /^(?:#{1,6}\s+)?(?:(?:system\s+|user\s+)?prompt(?:\s+template)?|(?:系统)?提示词(?:模板|示例)?)(?:\s*[：:]\s*(.*))?$/i;
 const roleInstruction = /^(?:你是|请扮演|你的任务是|你现在是|(?:act|behave) as\b|you are\b|your task is\b)/i;
 const spokenStep = /^(?:(?:首先|接下来|然后|其次|最后)[，、:\s，：]|(?:next|then|first|finally)[,:\s])/i;
 const fence = /^(`{3,}|~{3,})/;
@@ -16,22 +16,33 @@ const fieldRoles = new Set(["input","constraint","step","output"]);
 export function normalizeLinkPreview(value) {
   const url = materialURL(value?.url);
   const originalUrl = materialURL(value?.originalUrl);
-  if (!url || !["web","video"].includes(value.type) || !Object.hasOwn(linkEvidenceLabels, value.evidence) ||
+  const localVideo = value?.type === "video" && value.platform === "本机视频";
+  if ((!url && !localVideo) || !["web","video"].includes(value.type) || !Object.hasOwn(linkEvidenceLabels, value.evidence) ||
       typeof value.text !== "string") throw new Error("链接服务返回了无法读取的结果。");
   const clip = (name, limit) => typeof value[name] === "string" ? value[name].trim().slice(0,limit) : "";
   return {
     url, type:value.type, evidence:value.evidence, platform:clip("platform",35) || "网页",
-    title:clip("title",100) || new URL(url).hostname, author:clip("author",100), notice:clip("notice",300),
+    title:clip("title",100) || (url ? new URL(url).hostname : "本机视频"), author:clip("author",100), notice:clip("notice",300),
+    pictureNotice:clip("pictureNotice",300),
+    pictureFocus:Number.isFinite(value.pictureFocus) ? Math.round(value.pictureFocus * 1000) : NaN,
     text:value.text,
     ...(originalUrl && originalUrl !== url ? {originalUrl} : {}),
   };
 }
 
-function explicitPrompt(rows, original) {
+function explicitPrompt(rows, original, samePicture = false) {
   const markerIndex = rows.findIndex(row => promptLabel.test(row.text));
   if (markerIndex < 0) {
-    const start = rows.find(row => roleInstruction.test(row.text) && !row.heading);
-    return start ? {body:start.text, selected:[start.line]} : null;
+    const start = rows.findIndex(row => roleInstruction.test(row.text) && !row.heading);
+    if (start < 0) return null;
+    const picked = [rows[start]];
+    if (samePicture) {
+      for (const row of rows.slice(start + 1,start + 12)) {
+        if (row.heading) break;
+        picked.push(row);
+      }
+    }
+    return {body:picked.map(row=>row.text).join("\n"), selected:picked.map(row=>row.line)};
   }
   const marker = rows[markerIndex];
   const inline = marker.text.match(promptLabel)[1]?.trim();
@@ -65,7 +76,7 @@ function workflowName(title, url) {
 
 export function prepareLinkMaterial(input, defaults = {}) {
   const source = normalizeLinkPreview(input);
-  const timed = ["subtitles","transcript"].includes(source.evidence);
+  const timed = ["subtitles","transcript","frames"].includes(source.evidence);
   const name = source.title.slice(0,timed ? 86 : 90) + (timed ? ".vtt" : "");
   if (!source.text.trim() || source.evidence === "unavailable") return {source, name, analysis:null, candidates:[]};
   const parsed = inspectMaterial(source.text,name,{detectLinks:false});
@@ -92,14 +103,22 @@ export function prepareLinkMaterial(input, defaults = {}) {
       // YAML in an article is not necessarily an Agent Skill.
     }
   }
-  const prompt = explicitPrompt(analysis.rows,timed ? null : analysis.text.split("\n"));
+  const frames = Map.groupBy(analysis.rows.filter(row=>row.channel === "picture"),row=>row.start);
+  const picturePrompts = [...frames].flatMap(([start,rows]) => {
+    const candidate = explicitPrompt(rows,null,true);
+    return candidate ? [{candidate,focused:Math.round(start * 1000) === source.pictureFocus}] : [];
+  });
+  const picturePrompt = picturePrompts.find(item=>item.focused)?.candidate ||
+    picturePrompts.sort((left,right)=>right.candidate.selected.length - left.candidate.selected.length)[0]?.candidate;
+  const quote = analysis.rows.filter(row=>row.channel !== "picture");
+  const prompt = picturePrompt || explicitPrompt(quote,timed ? null : analysis.text.split("\n"));
   const isolated = new Set(prompt?.selected);
   const relevant = analysis.rows.filter(row=>!row.heading && !isolated.has(row.line) && fieldRoles.has(row.role));
   const counts = {input:3,constraint:4,step:8,output:4};
   const ordered = relevant.filter(row=>counts[row.role]-- > 0);
   const selected = ordered.map(row=>row.line);
   const outline = composeDraft(analysis.rows,selected);
-  if (prompt) add("prompt","原文中的 Prompt",prompt);
+  if (prompt) add("prompt",picturePrompt ? "原画面里的 Prompt" : "原文中的 Prompt",prompt);
   else if (outline) add("prompt","从原文整理的 Prompt",{body:outline,selected});
   else if (source.evidence !== "description") {
     const samples = analysis.rows.filter(row=>!row.heading && row.text.length >= 12 && !fence.test(row.text)).slice(0,6);
@@ -114,19 +133,31 @@ export function prepareLinkMaterial(input, defaults = {}) {
   if (ordered.filter(row=>row.role === "step").length >= 2) {
     add("skill","从原文步骤整理的 Skill",{
       kind:"Skill 草稿", title:(analysis.title.slice(0,64) + " · 操作流程"),
-      skillName:workflowName(analysis.title,source.url), body:outline, selected,
+      skillName:workflowName(analysis.title,source.url || name), body:outline, selected,
     });
   }
   return {source,name,analysis,candidates};
 }
 
-export async function fetchLinkPreview(url, signal) {
+async function readLink(url, signal, mode) {
   const reply = await fetch("/api/link-preview", {
-    method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({url}), signal,
+    method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({url,...(mode ? {mode} : {})}), signal,
   });
-  const result = await reply.json().catch(()=>null);
   if (!reply.ok) {
+    const result = await reply.json().catch(()=>null);
     throw new Error(result?.error || "请通过 preQoder 本机服务打开工作台以读取链接。");
   }
-  return result;
+  return reply;
+}
+
+export async function fetchLinkPicture(url, signal) {
+  const reply = await readLink(url,signal,"picture");
+  if (!/^video\/(?:mp4|webm)(?:\s*;|$)/i.test(reply.headers.get("content-type") || "")) {
+    throw new Error("链接没有返回浏览器可读取的公开画面。");
+  }
+  return reply.blob();
+}
+
+export async function fetchLinkPreview(url, signal) {
+  return (await readLink(url,signal)).json();
 }

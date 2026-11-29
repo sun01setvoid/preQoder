@@ -1,4 +1,5 @@
 import { maxTextBytes, normalize, parseAssetFile, readLocalText } from "./library.mjs";
+import { videoDescriptionNote, videoPictureCue } from "./video-material.mjs";
 
 const localExtension = /\.(?:md|txt|srt|vtt)$/i;
 const pdfExtension = /\.pdf$/i;
@@ -104,6 +105,8 @@ export function readEvidence(text, name = "") {
   let field = "";
   let page = 0;
   let pageLine = 0;
+  let descriptionLine = 0;
+  const decode = value => webvtt ? value.replace(/&(amp|lt|gt|nbsp|lrm|rlm);/g, (_, key) => captionEntities[key]) : value;
   for (let index = 0; index < lines.length; index++) {
     const value = lines[index].trim();
     if (!value) continue;
@@ -113,6 +116,16 @@ export function readEvidence(text, name = "") {
       pageLine = 0;
       field = "";
     } else if (sub) {
+      if (webvtt && value === videoDescriptionNote) {
+        let inherited = "";
+        while (index + 1 < lines.length && lines[index + 1].trim()) {
+          const text = decode(lines[++index].trim());
+          const parsed = analyzeRow(text,inherited);
+          inherited = parsed.inherit;
+          rows.push({...parsed,line:index + 1,label:"简介 · 第 " + (++descriptionLine) + " 行",start:null,end:null,text,channel:"description"});
+        }
+        continue;
+      }
       if (/^(NOTE|STYLE|REGION)(?:\s|$)/.test(value)) {
         while (index + 1 < lines.length && lines[index + 1].trim()) index++;
         continue;
@@ -122,18 +135,28 @@ export function readEvidence(text, name = "") {
       const start = cueTime(timing[1]);
       const end = cueTime(timing[2]);
       const line = index + 2;
+      const isPicture = webvtt && videoPictureCue.test(lines[index - 1]?.trim() || "");
       const caption = [];
       for (let next = index + 1; next < lines.length; next++) {
         const nextValue = lines[next].trim();
         if (!nextValue || timeLine.test(nextValue) ||
             (timeLine.test(lines[next + 1]?.trim() || "") && /^\d+$/.test(nextValue))) break;
-        caption.push(nextValue);
+        caption.push({text:nextValue,line:next + 1});
         index = next;
       }
-      if (start < end && caption.length) {
-        const words = caption.join("\n");
-        const combined = webvtt ? words.replace(/&(amp|lt|gt|nbsp|lrm|rlm);/g, (_, key) => captionEntities[key]) : words;
-        rows.push({ ...analyzeRow(combined), line, label: formatCue(start), start, end, text: combined });
+      if (start >= end || !caption.length) continue;
+      if (isPicture) {
+        let inherited = "";
+        for (const entry of caption) {
+          const words = decode(entry.text);
+          const parsed = analyzeRow(words,inherited);
+          inherited = parsed.inherit;
+          const ms = String(Math.round(start * 1000) % 1000).padStart(3,"0");
+          rows.push({...parsed,line:entry.line,label:formatCue(start) + "." + ms + " · 画面",start,end,text:words,channel:"picture"});
+        }
+      } else {
+        const words = decode(caption.map(entry=>entry.text).join("\n"));
+        rows.push({...analyzeRow(words),line,label:formatCue(start),start,end,text:words});
       }
     } else {
       const content = pdf ? value.replace(/^\u2063(?=\[\[PDF PAGE )/, "") : value;

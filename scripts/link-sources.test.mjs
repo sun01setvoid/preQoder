@@ -13,6 +13,7 @@ const douyinShare = "https://www.iesdouyin.com/share/video/" + douyinId + "/";
 const biliCaption = "https://aisubtitle.hdslb.com/public.json";
 const douyinCaption = "https://v3-dy-o.douyinvod.com/caption.json";
 const biliAudio = "https://upos-sz.bilivideo.com/audio.m4s";
+const biliPicture = "https://upos-sz.bilivideo.com/video-avc.m4s";
 const douyinDownload = "https://v3-dy-o.douyinvod.com/creator-download.mp4";
 const media = Buffer.concat([Buffer.from([0, 0, 0, 20]), Buffer.from("ftypisom00000000")]);
 
@@ -138,6 +139,10 @@ test("keeps B 站 short-link page selection and prefers timed public captions", 
       assert.equal(url.searchParams.get("cid"), "456");
       return json(url, {code: 0, data: {subtitle: {subtitles: [{lan: "zh-CN", subtitle_url: "//aisubtitle.hdslb.com/public.json"}]}}});
     }
+    if (url.pathname === "/x/player/playurl") {
+      assert.equal(url.searchParams.get("cid"), "456");
+      return json(url, {code: 0, data: {dash: {video: [{codecs: "avc1.64001F", baseUrl: biliPicture}]}}});
+    }
     if (url.href === biliCaption) return json(url, {body: [{from: 1.125, to: 3.75, content: "分 P 的原始字幕"}]});
     assert.fail("unexpected request " + url.href);
   });
@@ -148,6 +153,7 @@ test("keeps B 站 short-link page selection and prefers timed public captions", 
   assert.equal(result.platform, "B 站");
   assert.match(result.title, /第二讲/);
   assert.equal(result.evidence, "subtitles");
+  assert.equal(result.canReadPicture, true);
   assert.match(result.text, /^WEBVTT\n\n00:00:01\.125 --> 00:00:03\.750\n分 P 的原始字幕/);
   assert.ok(calls.find(call => call.url.host === "b23.tv").allowHosts.includes("bilibili.com"));
   assert.ok(calls.find(call => call.url.href === biliCaption).allowHosts.includes("hdslb.com"));
@@ -251,6 +257,7 @@ test("keeps only the Douyin description when no download grant is published", as
   const result = await readSourceLink(new URL(douyinShare), {read, transcribe() {assert.fail("unsanctioned media");}});
   assert.equal(result.evidence, "description");
   assert.equal(result.text, item.desc);
+  assert.equal(result.canReadPicture, undefined);
   assert.match(result.notice, /简介/);
   assert.equal(calls.length, 1);
 });
@@ -278,6 +285,7 @@ test("transcribes a permitted Douyin download address and ignores playback-only 
     },
   });
   assert.equal(result.evidence, "transcript");
+  assert.equal(result.canReadPicture, true);
   assert.match(result.text, /00:00:00\.000 --> 00:00:01\.230\n实际转录/);
 });
 
@@ -319,4 +327,94 @@ test("preserves article step numbers from an ordered list", async () => {
   const result = await readSourceLink(url, {read});
   assert.equal(result.evidence, "article");
   assert.match(result.text, /3\. 记录样本\n+4\. 校准信号\n+8\. 验证结果/);
+});
+
+test("picture mode fetches only an allowed H.264 representation of the requested B 站 part", async () => {
+  const {read, calls} = fakeRead(url => {
+    if (url.href === biliShort + "?p=2") return response(biliPage, "");
+    if (url.pathname === "/x/web-interface/view") return json(url, biliMetadata());
+    if (url.pathname === "/x/player/v2") return json(url, {code: 0});
+    if (url.pathname === "/x/player/playurl") {
+      assert.equal(url.searchParams.get("cid"), "456");
+      assert.equal(url.searchParams.get("qn"), "64");
+      assert.equal(url.searchParams.get("fnval"), "16");
+      return json(url, {code: 0, data: {dash: {
+        audio: [{baseUrl: biliAudio}],
+        video: [
+          {codecs: "hev1.1.6.L120.90", height: 720, baseUrl: biliPicture.replace("-avc", "-hevc")},
+          {codecs: "avc1.64001F", height: 720, baseUrl: "https://bilivideo.com.evil.example/v.m4s"},
+          {codecs: "avc1.64001E", height: 480, baseUrl: biliPicture},
+        ],
+      }}});
+    }
+    if (url.href === biliPicture) return response(url, media, "application/octet-stream");
+    assert.fail("unexpected request " + url.href);
+  });
+  const picture = await readSourceLink(new URL(biliShort + "?p=2"), {
+    read, mode: "picture", transcribe() { assert.fail("picture mode must skip transcription"); },
+  });
+  assert.deepEqual(picture, {body: media, contentType: "video/mp4"});
+  assert.equal(calls.at(-1).maxBytes, 32 * 1024 * 1024);
+  assert.ok(calls.at(-1).allowHosts.includes("bilivideo.com"));
+  assert.equal(calls.at(-1).headers.referer, biliPage + "?p=2");
+});
+
+test("picture mode withholds media for ungranted, long, risk-gated, and DRM B 站 videos", async t => {
+  const cases = [
+    {name: "ungranted", view: {rights: {download: 0}}, status: 403, requests: 1},
+    {name: "missing grant", view: {rights: {}}, status: 403, requests: 1},
+    {name: "long part", view: {pages: [{page: 1, cid: 123, duration: 601}]}, status: 413, requests: 1},
+    {name: "long playback", play: {timelength: 600100}, status: 413, requests: 3},
+    {name: "risk-gated", player: {code: -412}, status: 403, requests: 2},
+    {name: "DRM", play: {is_drm: true}, status: 403, requests: 3},
+    {name: "DRM marker is a string", play: {is_drm: "true"}, status: 403, requests: 3},
+  ];
+  for (const sample of cases) await t.test(sample.name, async () => {
+    const {read, calls} = fakeRead(url => {
+      if (url.pathname === "/x/web-interface/view") return json(url, biliMetadata(sample.view));
+      if (url.pathname === "/x/player/v2") return json(url, sample.player || {code: 0});
+      if (url.pathname === "/x/player/playurl") {
+        return json(url, {code: 0, data: {dash: {video: [{codecs: "avc1", baseUrl: biliPicture}]}, ...sample.play}});
+      }
+      assert.fail("blocked picture must skip the media request");
+    });
+    await assert.rejects(readSourceLink(new URL(biliPage), {read, mode: "picture"}), {status: sample.status});
+    assert.equal(calls.length, sample.requests);
+  });
+});
+
+test("picture mode for a permitted Douyin post uses only its declared download address", async () => {
+  const webm = Buffer.from("1a45dfa3874282847765626d", "hex");
+  const item = douyinItem({
+    videoControl: {allowDownload: true},
+    video: {duration: 4000, playAddr: {urlList: ["https://v11.douyinvod.com/play.mp4"]}, downloadAddr: {urlList: [douyinDownload]}},
+  });
+  const {read, calls} = fakeRead(url => {
+    if (url.href === douyinShare) return response(url, douyinState([item]));
+    if (url.href === douyinDownload) return response(url, webm, "video/webm");
+    assert.fail("unexpected request " + url.href);
+  });
+  const result = await readSourceLink(new URL(douyinShare), {read, mode: "picture"});
+  assert.deepEqual(result, {body: webm, contentType: "video/webm"});
+  assert.deepEqual(calls.map(call => call.url.href), [douyinShare, douyinDownload]);
+});
+
+test("picture mode rejects playback-only Douyin addresses without a download request", async () => {
+  const item = douyinItem({
+    video_control: {allow_download: true},
+    video: {play_addr: {url_list: [douyinDownload]}},
+  });
+  const {read, calls} = fakeRead(url => response(url, douyinState([item])));
+  const preview = await readSourceLink(new URL(douyinShare), {read});
+  assert.equal(preview.canReadPicture, undefined);
+  await assert.rejects(readSourceLink(new URL(douyinShare), {read, mode: "picture"}), {status: 422});
+  assert.deepEqual(calls.map(call => call.url.href), [douyinShare, douyinShare]);
+});
+
+test("picture mode cannot fetch a direct media link or unsupported provider path", async () => {
+  for (const url of ["https://example.org/movie.mp4", biliPicture, "https://www.bilibili.com/bangumi/play/ep1", "https://www.douyin.com/user/example"]) {
+    await assert.rejects(readSourceLink(new URL(url), {
+      mode: "picture", read() { assert.fail("unsupported picture link must skip the request"); },
+    }), {status: 422});
+  }
 });

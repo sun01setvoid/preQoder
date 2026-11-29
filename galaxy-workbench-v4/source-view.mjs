@@ -2,6 +2,7 @@ import { classificationOptions } from "./taxonomy-view.mjs";
 import { linkEvidenceLabels } from "./link-material.mjs";
 import { evidenceLabels, evidencePageSize, materialExtensions, readEvidence } from "./materials.mjs";
 import { bytesPerMiB, materialURL, maxMaterialLimitMiB, storageBudget } from "./material-storage.mjs";
+import { pictureForRow } from "./video-material.mjs";
 import { versionOf } from "./workspace.mjs";
 import { action, displayTime, escapeHTML as esc, glyph, heading } from "./ui.mjs";
 
@@ -50,6 +51,8 @@ function sourceInput(state) {
       ${action("读取原链接", "read-link", material.parent.url, "gw-secondary", Boolean(material.reading))}</p>` :
       sourceLink(material.sourceUrl)}
     <label class="gw-field">选取文本、字幕、PDF 或图片<input class="gw-input" data-file="material" type="file" accept="${materialExtensions}"></label>
+    <label class="gw-field">选取视频识别画面<input class="gw-input" data-file="video-ocr" type="file" accept="video/*,.mp4,.webm,.mov,.m4v,.ogv"></label>
+    <label class="gw-field">指定一个视频时间点（秒，可选）<input class="gw-input" type="number" id="gw-picture-time" min="0" max="600" step="0.001" inputmode="decimal" value="${esc(material.pictureTime)}" placeholder="例如 12.5"></label>
     <label class="gw-field">${material.name ? esc(material.name) : "材料文本或链接"}<textarea class="gw-input" id="gw-material" rows="5" maxlength="131072" spellcheck="false" placeholder="粘贴普通网页、抖音或 B 站分享链接，也可以粘贴正文或字幕"${material.locked ? " readonly" : ""}>${esc(material.input)}</textarea></label>
     ${material.reading ? `<p class="gw-muted" data-material-reading role="status">${esc(material.reading)}</p>` : ""}
     <div class="gw-actions">${action("提取草稿", "extract-material", "", "gw-primary", Boolean(material.reading))}
@@ -78,6 +81,7 @@ function reviewEvidence(material) {
     </li>`;
   }).join("");
   const pointed = analysis.rows.find(row => row.line === material.point);
+  const picture = pictureForRow(material.pictures,pointed);
   const pageCount = Math.max(1, Math.ceil(matching.length / evidencePageSize));
   const paging = pageCount > 1 ? `<div class="gw-actions gw-page-control">
     ${action("上一页", "evidence-page", -1, "gw-secondary", material.page <= 0)}
@@ -91,6 +95,10 @@ function reviewEvidence(material) {
     ${reviewed.length ? `<ul class="gw-evidence-list">${rows}</ul>` : '<p class="gw-muted">还没有选入证据。打开全文后可以选择。</p>'}
     ${paging}
     <p class="gw-proof gw-content" data-cue-proof${pointed ? "" : " hidden"}>${pointed ? `${esc(pointed.label)} · ${esc(pointed.text)}` : ""}</p>
+    <figure class="gw-picture-proof" data-picture-proof${picture ? "" : " hidden"}>
+      <img class="gw-source-image" alt="视频证据截图"${picture ? ' src="' + esc(picture.preview) + '"' : ""}>
+      <figcaption class="gw-muted">${picture ? esc(pointed.label) : ""}</figcaption>
+    </figure>
   </section>`;
 }
 
@@ -99,7 +107,12 @@ function renderLinkPreview(material) {
   if (!source) return "";
   const preview = material.linkPreview;
   const candidates = preview?.candidates || [];
-  const metadata = [source.platform, linkEvidenceLabels[source.evidence], source.author].filter(Boolean).join(" · ");
+  const mixedPictures = ["transcript","subtitles"].includes(source.evidence) &&
+    material.analysis?.rows?.some(row=>row.channel === "picture");
+  const withDescription = source.evidence === "frames" && material.analysis?.rows?.some(row=>row.channel === "description");
+  const metadata = [source.platform,linkEvidenceLabels[source.evidence],mixedPictures ? "画面 OCR" : "",
+    withDescription ? "视频简介" : "",source.author].filter(Boolean).join(" · ");
+  const label = source.platform === "本机视频" ? "视频识别预览" : "链接识别预览";
   const cards = candidates.map(({id,label,selected,draft}) => `<li class="gw-evidence-row">
     <div class="gw-evidence-tools">
       <label class="gw-scan-choice"><input type="checkbox" data-link-candidate="${esc(id)}" aria-label="选入 ${esc(draft.kind)}"${selected ? " checked" : ""}> ${esc(draft.kind)}</label>
@@ -109,17 +122,18 @@ function renderLinkPreview(material) {
     <strong>${esc(draft.title)}</strong>
     <p class="gw-muted">${esc(label)} · ${draft.selected.length} 段原文</p>
   </li>`).join("");
-  return `<section class="gw-review" aria-label="链接识别预览">
+  return `<section class="gw-review" aria-label="${label}">
     <div class="gw-review-top"><strong>${preview ? "识别预览" : "原文来源"}</strong>${sourceLink(material.sourceUrl)}</div>
     ${sourceLink(source.originalUrl, undefined, "打开提交的链接")}
     <p>${esc(source.title)}</p>
     <p class="gw-muted">${esc(metadata)}</p>
     ${source.notice ? `<p class="gw-notice">${esc(source.notice)}</p>` : ""}
+    ${source.pictureNotice ? `<p class="gw-muted">${esc(source.pictureNotice)}</p>` : ""}
     ${cards ? `<ul class="gw-evidence-list">${cards}</ul><p class="gw-muted">已选 ${candidates.filter(item=>item.selected).length} 项。确认后加入星图。</p>` :
       preview?.raw ? `<details data-keep="link-raw"><summary>查看完整原文</summary>
         <p class="gw-proof gw-content">${esc(preview.raw.text)}</p></details>
         ${action("用原文手动整理", "use-link-text", "", "gw-secondary")}` :
-        preview ? '<p class="gw-muted">可补入可访问的正文、字幕或识别结果继续整理。</p>' : ""}
+        preview ? '<p class="gw-muted">可选取本机视频，或补充正文和字幕。</p>' : ""}
   </section>`;
 }
 
@@ -130,7 +144,7 @@ export function renderSource(state, tree) {
   const target = material.target && state.route?.task === material.target.task ?
     state.route.steps.find(step => step.id === material.target.stepId) : undefined;
   const targetLabel = target ? `<p class="gw-notice">将补齐 · ${esc(target.title)}</p>` : "";
-  const top = heading("从素材提取", "读取普通网页、抖音或 B 站视频，预览 Skill 和 Prompt 后加入星图。也可选取本机素材。") + targetLabel;
+  const top = heading("从素材提取", "读取网页、视频字幕和画面文字，预览 Skill 和 Prompt 后加入星图。") + targetLabel;
   const linkPreview = renderLinkPreview(material);
   const preview = material.preview ? `<details data-keep="source-image"><summary>核对源图</summary>
     <img class="gw-source-image" src="${esc(material.preview)}" alt="OCR 识别所用图片">
@@ -144,15 +158,15 @@ export function renderSource(state, tree) {
           ${action("读取此链接", "read-link", link.url, "gw-secondary", Boolean(material.reading))}</li>`).join("")}</ul></div>
       ${action("保存到资料箱", "save-pending", "", "gw-primary", Boolean(material.reading))}`;
   }
-  if (!draft) return top + sourceInput(state) + preview + linkPreview + error;
+  const video = material.video ? `<div class="gw-panel-content">
+    <video controls preload="metadata" aria-label="本机视频" src="${esc(material.video.url)}"></video>
+    <p class="gw-muted">${esc(material.video.name)} ${action("移除视频", "remove-video", "", "gw-quiet")}</p></div>` : "";
+  if (!draft) return top + sourceInput(state) + preview + linkPreview + video + error;
   const isDirty = material.input !== analysis.input;
   const cannotSave = isDirty || Boolean(material.reading);
   const hasCandidates = Boolean(material.linkPreview?.candidates.length);
   const related = [...tree.assets.values()].filter(asset => asset.kind === "Skill" && !asset.draft && !asset.missing)
     .map(asset => `<option value="${esc(asset.id)}"${choose(draft.related === asset.id)}>${esc(versionOf(asset).title + " · " + asset.source.label)}</option>`).join("");
-  const video = material.video ? `<div class="gw-panel-content">
-    <video controls preload="metadata" aria-label="本机视频" src="${esc(material.video.url)}"></video>
-    <p class="gw-muted">${esc(material.video.name)} ${action("移除视频", "remove-video", "", "gw-quiet")}</p></div>` : "";
   const videoInput = analysis.rows.some(row => row.start !== null) ?
     '<label class="gw-field">附加本机视频（可选）<input class="gw-input" data-file="video" type="file" accept="video/*"></label>' : "";
   return top + linkPreview + `<details data-keep="material-input"><summary>查看原始输入</summary>${sourceInput(state)}</details>` + preview + error +

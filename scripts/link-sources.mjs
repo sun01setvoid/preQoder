@@ -1,11 +1,11 @@
 import {isUtf8} from "node:buffer";
 import {Readability} from "@mozilla/readability";
 import {parseHTML} from "linkedom";
+import {checkedVideoPicture, linkMediaBytes, LinkReadError} from "./link-api.mjs";
 
 const pageBytes = 2 * 1024 * 1024;
-const mediaBytes = 32 * 1024 * 1024;
 const evidenceBytes = 120 * 1024;
-const maxTranscriptionSeconds = 600;
+const maxVideoSeconds = 600;
 const maxPageTags = 20000;
 const biliPages = ["bilibili.com", "b23.tv", "bili2233.cn"];
 const biliSubtitles = ["hdslb.com", "bilibili.com", "bilivideo.com"];
@@ -21,6 +21,9 @@ const restrictedVideo = "平台标记该作品需要登录、付费或具备专�
 const installationNotice = "本机尚未启用语音转录。";
 const downloadNotice = "平台未明确提供可下载的公开媒体。";
 const durationNotice = "视频时长超过本机转录上限（10 分钟）。";
+const pictureDurationNotice = "视频画面读取上限为 10 分钟。可上传你有权使用的视频片段。";
+const pictureUnavailable = "这个链接没有可读取的公开视频画面。可上传你有权使用的视频文件。";
+const pictureRestricted = "平台对该视频画面要求登录、付费或授权。可上传你有权使用的视频文件。";
 
 function matchesHost(url, domains) {
   const host = url.hostname.toLowerCase().replace(/\.$/, "");
@@ -81,6 +84,11 @@ function evidence(source, kind, value, notice, alreadyClipped = false) {
 
 function restricted(source, notice = restrictedVideo) {
   return evidence(source, "unavailable", "", notice);
+}
+
+function unavailableSource(source, mode, notice, status = 422) {
+  if (mode === "picture") throw new LinkReadError(notice || pictureUnavailable, status);
+  return restricted(source, notice);
 }
 
 function finishVideo(source, description, reason = "") {
@@ -365,7 +373,7 @@ async function transcribeMedia(source, description, addresses, allowHosts, {read
   const url = addresses.map(address => publicPlatformResource(address, source.url, allowHosts)).find(Boolean);
   if (!url) return finishVideo(source, description, downloadNotice);
   try {
-    const resource = await read(url, {maxBytes: mediaBytes, allowHosts, headers: {referer: source.url}});
+    const resource = await read(url, {maxBytes: linkMediaBytes, allowHosts, headers: {referer: source.url}});
     if (!isMedia(resource)) return finishVideo(source, description, "下载地址未返回可转录的媒体。");
     const vtt = makeVtt(await transcribe(resource.body));
     return vtt.text
@@ -374,6 +382,20 @@ async function transcribeMedia(source, description, addresses, allowHosts, {read
   } catch (error) {
     return finishVideo(source, description, readFailure(error, "未能完成本机语音转录。"));
   }
+}
+
+async function fetchPicture(url, source, allowHosts, read) {
+  if (!url) throw new LinkReadError(pictureUnavailable, 422);
+  let resource;
+  try {
+    resource = await read(url, {maxBytes: linkMediaBytes, allowHosts, headers: {referer: source.url}});
+  } catch (error) {
+    if (error.status === 403) throw new LinkReadError(pictureRestricted, 403);
+    if (error.status === 413) throw new LinkReadError("视频文件超过 32 MiB 读取上限。可上传你有权使用的视频片段。", 413);
+    if (error.status === 504) throw new LinkReadError("读取视频画面超时。可重试，或上传你有权使用的视频文件。", 504);
+    throw error;
+  }
+  return checkedVideoPicture(resource);
 }
 
 function biliId(url) {
@@ -392,12 +414,26 @@ function enabled(value) {
   return value === true || value === 1 || value === "1";
 }
 
+function restrictionFlag(value) {
+  return value != null && !["", "0", "false"].includes(String(value).trim().toLowerCase());
+}
+
+function hasDrm(data) {
+  const scheme = data?.drm_type ?? data?.drmType;
+  return [data?.is_drm, data?.isDrm].some(restrictionFlag) ||
+    (restrictionFlag(scheme) && String(scheme).trim().toLowerCase() !== "none");
+}
+
 function biliRestricted(data) {
   const rights = data.rights || {};
   return Number(data.state) < 0 || [
     rights.pay, rights.ugc_pay, rights.arc_pay, rights.ugc_pay_preview, rights.only_vip, rights.is_stein_gate,
-    data.is_upower_exclusive, data.is_upower_exclusive_with_qa, data.is_upower_preview, data.is_pugv,
-  ].some(enabled);
+    data.is_upower_exclusive, data.is_upower_exclusive_with_qa, data.is_upower_preview, data.is_pugv, data.is_ugc_pay_preview,
+  ].some(restrictionFlag);
+}
+
+function biliPlaybackRestricted(data = {}) {
+  return biliRestricted(data) || hasDrm(data) || [data.is_preview, data.need_login].some(restrictionFlag);
 }
 
 function biliCaptionTracks(tracks) {
@@ -408,13 +444,33 @@ function biliCaptionTracks(tracks) {
   }));
 }
 
+function biliStreamAddresses(stream) {
+  return [stream.baseUrl || stream.base_url, ...list(stream.backupUrl || stream.backup_url)];
+}
+
+function biliPictureAddress(play, source, duration) {
+  const exceedsBudget = stream => Number(seconds(stream.bandwidth) * duration > linkMediaBytes * 8);
+  const video = list(play.dash?.video)
+    .filter(stream => /^(?:avc1|avc3)(?:\.|$)/i.test(stream?.codecs || "") && !hasDrm(stream))
+    .sort((left, right) => exceedsBudget(left) - exceedsBudget(right) || (Number(right.height) || 0) - (Number(left.height) || 0));
+  const addresses = video.flatMap(biliStreamAddresses);
+  const [progressive, extra] = list(play.durl);
+  if (progressive && !extra && !hasDrm(progressive) && /^mp4\d*$/i.test(play.format || "") &&
+      (!play.video_codecid || Number(play.video_codecid) === 7)) {
+    addresses.push(progressive.url, ...list(progressive.backup_url));
+  }
+  return addresses.map(address => publicPlatformResource(address, source.url, biliMedia)).find(Boolean);
+}
+
 async function readBilibili(url, id, deps) {
-  const {read, transcribe} = deps;
+  const {read, transcribe, mode} = deps;
+  const picture = mode === "picture";
   const partNumber = url.searchParams.get("p") ?? "1";
   const canonical = new URL("https://www.bilibili.com/video/" + (id.bvid || "av" + id.aid));
   if (partNumber !== "1") canonical.searchParams.set("p", partNumber);
   const source = record(canonical, "B 站", "");
-  if (!/^[1-9]\d{0,5}$/.test(partNumber)) return restricted(source, "该链接的分 P 序号无效。");
+  const unavailable = (notice, status) => unavailableSource(source, mode, notice, status);
+  if (!/^[1-9]\d{0,5}$/.test(partNumber)) return unavailable("该链接的分 P 序号无效。");
 
   const readApi = async (path, query) => {
     const response = await read(biliEndpoint(path, query), {
@@ -424,22 +480,29 @@ async function readBilibili(url, id, deps) {
   };
   let view;
   try { view = await readApi("/x/web-interface/view", id); }
-  catch (error) { return restricted(source, readFailure(error, unavailableVideo)); }
+  catch (error) {
+    if (picture) throw error;
+    return restricted(source, readFailure(error, unavailableVideo));
+  }
   const data = view?.data;
   if (view?.code !== 0 || !data) {
-    const notice = biliAccessCodes.has(view?.code) ? "平台限制了该作品的公开读取。可补充你有权使用的字幕。" : unavailableVideo;
-    return restricted(source, notice);
+    if (biliAccessCodes.has(view?.code)) {
+      return unavailable(picture ? pictureRestricted : "平台限制了该作品的公开读取。可补充你有权使用的字幕。", 403);
+    }
+    return unavailable(picture ? pictureUnavailable : unavailableVideo);
   }
   if ((id.bvid && data.bvid && data.bvid !== id.bvid) || (id.aid && data.aid && String(data.aid) !== id.aid)) {
-    return restricted(source, "平台返回的作品与链接不一致。");
+    return unavailable("平台返回的作品与链接不一致。");
   }
-  if (biliRestricted(data)) return restricted(source);
+  if (biliRestricted(data) || (picture && biliPlaybackRestricted(data))) {
+    return unavailable(picture ? pictureRestricted : restrictedVideo, 403);
+  }
 
   const pages = list(data.pages);
   const part = pages.find(page => Number(page?.page) === Number(partNumber));
   const cid = part?.cid ?? (!pages.length && partNumber === "1" ? data.cid : undefined);
   if (!/^\d+$/.test(String(cid ?? "")) || !Number(cid)) {
-    return restricted(source, "平台未公开该分 P 的内容。");
+    return unavailable("平台未公开该分 P 的内容。");
   }
   if (typeof data.bvid === "string" && /^BV[0-9A-Za-z]{10}$/.test(data.bvid)) canonical.pathname = "/video/" + data.bvid;
   const partTitle = pages.length > 1 ? clean(part?.part) : "";
@@ -450,33 +513,65 @@ async function readBilibili(url, id, deps) {
     delete query.bvid;
     query.aid = id.aid;
   }
-  const viewTracks = String(cid) === String(data.cid) ? biliCaptionTracks(data.subtitle?.list) : [];
-  const caption = await fetchCaptions(video, viewTracks, biliSubtitles, read);
-  if (caption) return caption;
+  const downloadAllowed = enabled(data.rights?.download);
+  const partDuration = seconds(part?.duration ?? (pages.length > 1 ? NaN : data.duration));
+  const tooLong = partDuration > maxVideoSeconds;
+  const pictureEligible = downloadAllowed && !tooLong && !biliPlaybackRestricted(data);
+  if (picture && !downloadAllowed) throw new LinkReadError(downloadNotice, 403);
+  if (picture && tooLong) throw new LinkReadError(pictureDurationNotice, 413);
+
+  const viewTracks = !picture && String(cid) === String(data.cid) ? biliCaptionTracks(data.subtitle?.list) : [];
+  let caption = await fetchCaptions(video, viewTracks, biliSubtitles, read);
+  if (caption && !pictureEligible) return caption;
+  let playerPermitsPicture = false;
   try {
     const player = await readApi("/x/player/v2", query);
-    if (biliAccessCodes.has(player?.code)) return finishVideo(video, description, "平台限制了公开字幕接口。");
-    const playerCaption = await fetchCaptions(video, biliCaptionTracks(player?.data?.subtitle?.subtitles), biliSubtitles, read);
-    if (playerCaption) return playerCaption;
+    if (biliAccessCodes.has(player?.code) || biliPlaybackRestricted(player?.data || {})) {
+      if (picture) throw new LinkReadError(pictureRestricted, 403);
+      return caption || finishVideo(video, description, "平台限制了公开字幕接口。");
+    }
+    playerPermitsPicture = player?.code === 0;
+    if (!picture && !caption) {
+      caption = await fetchCaptions(video, biliCaptionTracks(player?.data?.subtitle?.subtitles), biliSubtitles, read);
+    }
   } catch (error) {
+    if (picture) throw error;
     const reason = readFailure(error);
-    if (error?.status === 403) return finishVideo(video, description, reason);
+    if (error?.status === 403) return caption || finishVideo(video, description, reason);
   }
 
-  if (!enabled(data.rights?.download)) return finishVideo(video, description, downloadNotice);
-  if (!transcribe) return finishVideo(video, description, installationNotice);
-  if (seconds(part?.duration ?? (pages.length > 1 ? NaN : data.duration)) > maxTranscriptionSeconds) {
-    return finishVideo(video, description, durationNotice);
-  }
+  const mayReadPicture = pictureEligible && playerPermitsPicture;
+  const finish = reason => caption || finishVideo(video, description, reason);
+  if (picture && !mayReadPicture) throw new LinkReadError(pictureUnavailable, 422);
+  if (!downloadAllowed) return finish(downloadNotice);
+  if (!transcribe && !mayReadPicture) return finish(installationNotice);
+  if (tooLong) return finish(durationNotice);
 
   let play;
-  try { play = await readApi("/x/player/playurl", {...query, qn: 16, fnval: 16}); }
-  catch (error) { return finishVideo(video, description, readFailure(error, downloadNotice)); }
-  if (play?.code !== 0 || play.data?.is_preview || play.data?.is_drm) return finishVideo(video, description, downloadNotice);
-  const audio = list(play.data?.dash?.audio).filter(Boolean)
+  try { play = await readApi("/x/player/playurl", {...query, qn: mayReadPicture ? 64 : 16, fnval: 16}); }
+  catch (error) {
+    if (picture) throw error;
+    return finish(transcribe ? readFailure(error, downloadNotice) : installationNotice);
+  }
+  const playback = play?.data;
+  const playbackRestricted = biliAccessCodes.has(play?.code) || biliPlaybackRestricted(playback || {});
+  if (play?.code !== 0 || !playback || playbackRestricted) {
+    if (picture) throw new LinkReadError(playbackRestricted ? pictureRestricted : pictureUnavailable, playbackRestricted ? 403 : 422);
+    return finish(transcribe ? downloadNotice : installationNotice);
+  }
+  const actualDuration = Math.max(partDuration || 0, seconds(playback.timelength) / 1000 || 0, seconds(playback.dash?.duration) || 0);
+  if (picture && actualDuration > maxVideoSeconds) throw new LinkReadError(pictureDurationNotice, 413);
+  const address = mayReadPicture && actualDuration <= maxVideoSeconds ? biliPictureAddress(playback, video, actualDuration) : null;
+  if (picture) return fetchPicture(address, video, biliMedia, read);
+  if (address) {
+    video.canReadPicture = true;
+    if (caption) caption.canReadPicture = true;
+  }
+  if (caption || !transcribe) return finish(installationNotice);
+  const audio = list(playback.dash?.audio).filter(Boolean)
     .sort((left, right) => (Number(left.bandwidth) || Infinity) - (Number(right.bandwidth) || Infinity));
-  const progressive = list(play.data?.durl);
-  const addresses = audio.flatMap(stream => [stream.baseUrl || stream.base_url, ...list(stream.backupUrl || stream.backup_url)]);
+  const progressive = list(playback.durl);
+  const addresses = audio.flatMap(biliStreamAddresses);
   if (progressive.length === 1) addresses.push(progressive[0]?.url);
   return transcribeMedia(video, description, addresses, biliMedia, deps);
 }
@@ -562,12 +657,13 @@ function douyinCaptionTracks(item) {
 }
 
 async function readDouyin(url, deps, fetched) {
-  const {read, transcribe} = deps;
+  const {read, transcribe, mode} = deps;
+  const picture = mode === "picture";
   let id = douyinId(url);
   const isShare = matchesHost(url, ["iesdouyin.com", "v.douyin.com"]);
   let page = fetched ?? await read(url, {maxBytes: pageBytes, allowHosts: douyinPages, headers: isShare ? douyinShareHeaders : {}});
   id ||= douyinId(page.url);
-  if (!id) return restricted(record(url, "抖音", ""), "链接未指向可识别的抖音视频。");
+  if (!id) return unavailableSource(record(url, "抖音", ""), mode, "链接未指向可识别的抖音视频。");
   const canonical = new URL("https://www.douyin.com/video/" + id);
   const source = record(canonical, "抖音", "");
   const share = new URL("https://www.iesdouyin.com/share/video/" + id + "/");
@@ -586,33 +682,58 @@ async function readDouyin(url, deps, fetched) {
       page = await read(share, {maxBytes: pageBytes, allowHosts: douyinPages, headers: douyinShareHeaders});
       parsed = parseItem(page);
     }
-  } catch (error) { return restricted(source, readFailure(error, unavailableVideo)); }
-  if (parsed.blocked) return restricted(source);
+  } catch (error) {
+    if (picture) throw error;
+    return restricted(source, readFailure(error, unavailableVideo));
+  }
+  if (parsed.blocked) return unavailableSource(source, mode, picture ? pictureRestricted : restrictedVideo, 403);
   const {item} = parsed;
-  if (!item) return restricted(source, "抖音公开页面未返回该作品的字幕、简介或可下载媒体。可补充正文或上传字幕。");
+  if (!item) return unavailableSource(source, mode, picture ? pictureUnavailable :
+    "抖音公开页面未返回该作品的字幕、简介或可下载媒体。可补充正文或上传字幕。");
 
   const status = item.status || {};
-  if (item.schemaRestricted || [status.is_private, status.is_prohibited, status.is_delete, status.part_see].some(enabled) ||
-      Number(status.private_status || 0) > 0) return restricted(source);
+  if (item.schemaRestricted || [status.is_private, status.is_prohibited, status.is_delete, status.part_see].some(restrictionFlag) ||
+      Number(status.private_status || 0) > 0) {
+    return unavailableSource(source, mode, picture ? pictureRestricted : restrictedVideo, 403);
+  }
   const description = clean(item.desc);
   const video = record(canonical, "抖音", item.title || description, item.author?.nickname || item.author?.name);
+  const downloadAllowed = enabled(item.video_control?.allow_download ?? item.videoControl?.allowDownload);
+  const tooLong = seconds(item.video?.duration) / 1000 > maxVideoSeconds;
+  const download = item.video?.download_addr || item.video?.downloadAddr;
+  const addresses = list(download?.url_list || download?.urlList);
+  const protectedPicture = [item, item.video, download, status].some(hasDrm) ||
+    [item.is_paid, item.is_preview, status.is_paid, status.is_preview].some(restrictionFlag);
+  const address = downloadAllowed && !tooLong && !protectedPicture &&
+    addresses.map(value => publicPlatformResource(value, video.url, douyinResources)).find(Boolean);
+  if (picture) {
+    if (protectedPicture) throw new LinkReadError(pictureRestricted, 403);
+    if (!downloadAllowed) throw new LinkReadError(downloadNotice, 403);
+    if (tooLong) throw new LinkReadError(pictureDurationNotice, 413);
+    return fetchPicture(address, video, douyinResources, read);
+  }
+  if (address) video.canReadPicture = true;
   const caption = await fetchCaptions(video, douyinCaptionTracks(item), douyinResources, read);
   if (caption) return caption;
-  if (!enabled(item.video_control?.allow_download ?? item.videoControl?.allowDownload)) return finishVideo(video, description, downloadNotice);
+  if (!downloadAllowed || protectedPicture) return finishVideo(video, description, downloadNotice);
   if (!transcribe) return finishVideo(video, description, installationNotice);
-  if (seconds(item.video?.duration) / 1000 > maxTranscriptionSeconds) return finishVideo(video, description, durationNotice);
-  const download = item.video?.download_addr || item.video?.downloadAddr;
-  return transcribeMedia(video, description, list(download?.url_list || download?.urlList), douyinResources, deps);
+  if (tooLong) return finishVideo(video, description, durationNotice);
+  return transcribeMedia(video, description, addresses, douyinResources, deps);
 }
 
 export async function readSourceLink(url, deps) {
+  const {mode} = deps;
+  const picture = mode === "picture";
   if (matchesHost(url, ["bilibili.com"])) {
     const id = biliId(url);
     if (id) return readBilibili(url, id, deps);
   }
-  if (matchesHost(url, douyinPages)) return readDouyin(url, deps);
+  if (matchesHost(url, douyinPages) && (!picture || douyinId(url) || matchesHost(url, ["v.douyin.com"]))) {
+    return readDouyin(url, deps);
+  }
 
   const shortBili = matchesHost(url, ["b23.tv", "bili2233.cn"]);
+  if (picture && !shortBili) throw new LinkReadError(pictureUnavailable, 422);
   const result = await deps.read(url, {
     maxBytes: pageBytes, ...(shortBili && {allowHosts: biliPages}),
   });
@@ -626,12 +747,13 @@ export async function readSourceLink(url, deps) {
       return readBilibili(target, id, deps);
     }
     if (/^\/(?:bangumi|cheese|video)\/|^\/(?:festival|list)\/video\//.test(target.pathname)) {
-      return restricted(record(target, "B 站", ""), unavailableVideo);
+      return unavailableSource(record(target, "B 站", ""), mode, picture ? pictureUnavailable : unavailableVideo);
     }
   }
   if (matchesHost(result.url, douyinPages)) return readDouyin(url, deps, result);
   if (shortBili && matchesHost(result.url, ["b23.tv", "bili2233.cn"])) {
-    return restricted(record(result.url, "B 站", ""), "短链未返回可识别的 B 站作品。");
+    return unavailableSource(record(result.url, "B 站", ""), mode, "短链未返回可识别的 B 站作品。");
   }
+  if (picture) throw new LinkReadError(pictureUnavailable, 422);
   return readArticle(result);
 }

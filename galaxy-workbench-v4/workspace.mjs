@@ -1,7 +1,7 @@
 import { validPackageInfo } from "./package-files.mjs";
 import { seedAssets } from "./catalog.mjs";
 import { seedTaxonomy, validateTaxonomy } from "./taxonomy.mjs";
-import { defaultMaterialLimitMiB, materialURL, validMaterialLimit, validMaterialPreview } from "./material-storage.mjs";
+import { defaultMaterialLimitMiB, materialURL, validMaterialLimit, validMaterialPreview, validVideoPictures } from "./material-storage.mjs";
 
 const databaseName = "galaxy-workbench";
 const tableName = "workspace";
@@ -125,11 +125,13 @@ function checkWorkspace(value) {
   for (const material of value.materials) {
     if (!nonempty(material.name) || !isText(material.text) || !["text", "pending"].includes(material.type) ||
         (material.preview !== undefined && !validMaterialPreview(material.preview)) ||
+        (material.pictures !== undefined && !validVideoPictures(material.pictures)) ||
         (material.url && !materialURL(material.url))) invalid();
     const source = material.sourceInfo;
     if (source !== undefined && (!isRecord(source) || !["web","video"].includes(source.type) ||
-        !["article","subtitles","transcript","description","unavailable","supplemental"].includes(source.evidence) ||
+        !["article","subtitles","transcript","description","unavailable","supplemental","frames"].includes(source.evidence) ||
         (source.originalUrl !== undefined && (!materialURL(source.originalUrl) || source.originalUrl.length > 4096)) ||
+        (source.pictureNotice !== undefined && (!isText(source.pictureNotice) || source.pictureNotice.length > 300)) ||
         !["platform","title","author","notice"].every(key => isText(source[key]) && source[key].length <= 300))) invalid();
   }
   for (const route of value.routes) {

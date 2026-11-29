@@ -1,5 +1,6 @@
 import { indexTaxonomy } from "./taxonomy.mjs";
-import { fetchLinkPreview, prepareLinkMaterial } from "./link-material.mjs";
+import { fetchLinkPicture, fetchLinkPreview, prepareLinkMaterial } from "./link-material.mjs";
+import { addVideoPictures, pictureForRow } from "./video-material.mjs";
 import { composeDraft, evidencePageSize, inspectMaterial, makeAssetFromDraft, materialReference, readMaterialFile } from "./materials.mjs";
 import { storeMaterial } from "./material-storage.mjs";
 import { appendVersion, describeRevision, rememberEvent, versionOf } from "./workspace.mjs";
@@ -7,11 +8,13 @@ import { appendVersion, describeRevision, rememberEvent, versionOf } from "./wor
 export const emptyMaterial = target => ({
   input: "", name: "", analysis: null, draft: null, video: null, preview: "", sourceUrl: "", error: "", draftError: "",
   allRows: false, filter: "", page: 0, point: null, target, returnTask: "", returnStep: "", parent: null, reading: "", locked: false,
-  sourceInfo: null, linkPreview: null,
+  sourceInfo: null, linkPreview: null, pictures: [], pictureTime: "",
 });
 
 function supplementalSource(source) {
-  return source ? {...source, evidence:"supplemental", notice:"已使用手动补充的正文或字幕。"} : null;
+  if (!source) return null;
+  const { pictureNotice, ...info } = source;
+  return {...info,evidence:"supplemental",notice:"已使用手动补充的正文或字幕。"};
 }
 
 export function materialFollowsRoute(state) {
@@ -69,6 +72,7 @@ export function createMaterialActions(state, hooks) {
         ...(material.video ? { mediaName: material.video.name } : {}),
         ...(material.sourceInfo ? { sourceInfo: material.sourceInfo } : {}),
         ...(material.preview ? { preview: material.preview } : {}),
+        ...(material.pictures.length ? { pictures:material.pictures } : {}),
       });
       if (material.parent) {
         const original = workspace.materials.find(item => item.id === material.parent.id);
@@ -179,29 +183,100 @@ export function createMaterialActions(state, hooks) {
     renderPanel();
     const current = () => turn === fileOperation && state.material === material;
     try {
-      const response = await fetchLinkPreview(url, request.signal);
-      const {source, name, analysis, candidates} = prepareLinkMaterial({...response, originalUrl:url}, draftDefaults(material));
+      let response = await fetchLinkPreview(url, request.signal);
       if (!current()) return;
-      const {text, url:canonical, ...info} = source;
-      material.sourceInfo = info;
-      material.sourceUrl = canonical;
-      material.linkPreview = {
-        candidates, active: candidates[0]?.id || "",
-        raw: !candidates.length && text ? {name, text} : null,
-      };
-      if (analysis && candidates.length) {
-        clearVideo();
-        Object.assign(material, {
-          name, input: analysis.text, analysis, draft: candidates[0].draft,
-          locked:true, allRows:false, filter:"", page:0, point:null, preview:"",
-        });
-        say("识别预览已就绪 · " + candidates.length + " 项待确认");
-      } else {
-        say("当前没有可提取的草稿，可继续补充正文或字幕");
+      let pictureSource = {source:response,pictures:[]};
+      let video;
+      if (response.type === "video" && response.canReadPicture === true) {
+        reportReading(material,"正在读取视频画面。");
+        try {
+          const blob = await fetchLinkPicture(url,request.signal);
+          pictureSource = addVideoPictures(response,await scanPictures(blob,material,request,current));
+          video = {blob,name:response.title || "公开视频"};
+        } catch (error) {
+          if (!current() || request.signal.aborted) return;
+          response = {...response,pictureNotice:"画面识别未完成。"+error.message};
+          pictureSource = {source:response,pictures:[]};
+        }
       }
+      if (current()) showSourcePreview(material,{...pictureSource.source,originalUrl:url},pictureSource.pictures,video);
     } catch (error) {
       if (!current()) return;
       material.error = error.message || "链接读取失败，请重试或补充正文与字幕。";
+    } finally {
+      if (current()) {
+        linkRequest = null;
+        material.reading = "";
+        if (state.mode === "source") render();
+      }
+    }
+  }
+
+  function reportReading(material, message) {
+    material.reading = message;
+    const status = panel.querySelector("[data-material-reading]");
+    if (status) status.textContent = message;
+  }
+
+  async function scanPictures(blob, material, request, current) {
+    const { readVideoText } = await import("./video-text.mjs");
+    const focusTime = material.pictureTime === "" ? undefined : Number(material.pictureTime);
+    const scan = await readVideoText(blob, {
+      signal:request.signal,focusTime,
+      progress(completed,total) {
+        if (current()) reportReading(material,"识别视频画面 · " + completed + "/" + total + " 帧");
+      },
+    });
+    return {...scan,focusTime};
+  }
+
+  function showSourcePreview(material, response, pictures, video) {
+    const {source, name, analysis, candidates} = prepareLinkMaterial(response,draftDefaults(material));
+    const {text,url,pictureFocus,...info} = source;
+    clearVideo();
+    if (video) material.video = {url:URL.createObjectURL(video.blob),name:video.name};
+    material.sourceInfo = info;
+    material.sourceUrl = url;
+    material.pictures = pictures;
+    material.linkPreview = {
+      candidates,active:candidates[0]?.id || "",
+      raw:!candidates.length && text ? {name,text} : null,
+    };
+    if (analysis && candidates.length) {
+      Object.assign(material,{
+        name,input:analysis.text,analysis,draft:candidates[0].draft,
+        locked:true,allRows:false,filter:"",page:0,point:null,preview:"",
+      });
+      say("识别预览已就绪 · " + candidates.length + " 项待确认");
+    } else {
+      material.draft = null;
+      if (source.platform === "本机视频") Object.assign(material,{name,input:"",analysis:null,locked:false,preview:""});
+      say("当前没有可提取的草稿，可补充正文、字幕或画面");
+    }
+  }
+
+  async function readVideoFile(file) {
+    const material = state.material;
+    const turn = ++fileOperation;
+    stopLinkRequest();
+    const request = new AbortController();
+    linkRequest = request;
+    const attachedURL = material.parent?.url || (material.analysis?.kind === "pending" ? material.sourceUrl : "");
+    const originalUrl = attachedURL ? material.sourceInfo?.originalUrl : "";
+    Object.assign(material,{reading:"准备识别视频画面。",error:"",draftError:""});
+    renderPanel();
+    const current = () => turn === fileOperation && state.material === material;
+    try {
+      const scan = await scanPictures(file,material,request,current);
+      if (!current()) return;
+      const source = {
+        url:attachedURL,originalUrl,title:file.name.replace(/\.[^.]+$/,""),platform:"本机视频",
+        type:"video",evidence:"unavailable",author:"",notice:"",text:"",
+      };
+      const pictureSource = addVideoPictures(source,scan);
+      showSourcePreview(material,pictureSource.source,pictureSource.pictures,{blob:file,name:file.name});
+    } catch (error) {
+      if (current()) material.error = error.message || "未能读取该视频。";
     } finally {
       if (current()) {
         linkRequest = null;
@@ -278,6 +353,7 @@ export function createMaterialActions(state, hooks) {
       state.material.preview = saved.preview || "";
       state.material.sourceUrl = saved.url || "";
       state.material.sourceInfo = saved.sourceInfo || null;
+      state.material.pictures = saved.pictures || [];
       state.material.locked = /\.pdf$/i.test(saved.name);
       analyzeInput(focusLine, {detectLinks:false});
     }
@@ -307,6 +383,15 @@ export function createMaterialActions(state, hooks) {
     const proof = panel.querySelector("[data-cue-proof]");
     proof.textContent = row.label + " · " + row.text;
     proof.hidden = false;
+    const figure = panel.querySelector("[data-picture-proof]");
+    if (figure) {
+      const frame = pictureForRow(material.pictures,row);
+      figure.hidden = !frame;
+      const image = figure.querySelector("img");
+      if (frame) image.src = frame.preview;
+      else image.removeAttribute("src");
+      figure.querySelector("figcaption").textContent = frame ? row.label : "";
+    }
     panel.querySelectorAll(".gw-evidence-row").forEach(item => {
       item.toggleAttribute("data-active", item.querySelector("[data-evidence-line]")?.dataset.evidenceLine === value);
     });
@@ -366,7 +451,7 @@ export function createMaterialActions(state, hooks) {
       if (!current()) return;
       clearVideo();
       Object.assign(target, { input: text, name: file.name, analysis: null, draft: null, point: null, error: "", locked, preview,
-        sourceInfo:attachedSource, linkPreview:null, sourceUrl:attachedURL });
+        sourceInfo:attachedSource, linkPreview:null, sourceUrl:attachedURL, pictures:[] });
       say("已读到 " + file.name);
     } catch (error) {
       if (!current()) return;
@@ -381,7 +466,7 @@ export function createMaterialActions(state, hooks) {
     stopLinkRequest();
     clearVideo();
     Object.assign(state.material, { name: "EEG 摘要筛选 · 示例.vtt", input: demoSubtitles,
-      reading: "", locked: false, preview: "", parent: null, sourceUrl: "", sourceInfo:null, linkPreview:null });
+      reading: "", locked: false, preview: "", parent: null, sourceUrl: "", sourceInfo:null, linkPreview:null, pictures:[] });
     analyzeInput();
   }
 
@@ -392,6 +477,7 @@ export function createMaterialActions(state, hooks) {
     material.input = value;
     material.sourceInfo = supplementalSource(material.sourceInfo);
     material.linkPreview = null;
+    material.pictures = [];
     if (material.reading) {
       material.reading = "";
       renderPanel();
@@ -424,5 +510,5 @@ export function createMaterialActions(state, hooks) {
   }
 
   return { analyzeInput, cancelReading, clearVideo, draftCommit, editInput, focusEvidence, loadMaterial, loadDemo,
-    readLink, readSource, resetInput, savePending, selectLinkDraft, showCue, toggleLinkDraft, useLinkText, useVideo };
+    readLink, readSource, readVideoFile, resetInput, savePending, selectLinkDraft, showCue, toggleLinkDraft, useLinkText, useVideo };
 }

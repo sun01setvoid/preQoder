@@ -11,6 +11,13 @@ export function validMaterialPreview(value) {
   return typeof value === "string" && value.length <= 2 * bytesPerMiB && /^data:image\/(?:webp|png);base64,[a-zA-Z0-9+/]+=*$/.test(value);
 }
 
+export function validVideoPictures(value) {
+  return Array.isArray(value) && value.length <= 18 &&
+    new Set(value.map(frame=>frame?.start)).size === value.length &&
+    value.every(frame=>Number.isFinite(frame?.start) && frame.start >= 0 && frame.start <= 600 &&
+      validMaterialPreview(frame.preview) && frame.preview.length <= 240 * 1024);
+}
+
 export function materialURL(value) {
   if (typeof value !== "string") return "";
   try {
@@ -23,7 +30,8 @@ export function materialURL(value) {
 
 function materialBytes(material) {
   return encoder.encode(material.text).length + encoder.encode(material.url || "").length +
-    encoder.encode(material.sourceInfo?.originalUrl || "").length + (material.preview?.length || 0);
+    encoder.encode(material.sourceInfo?.originalUrl || "").length + (material.preview?.length || 0) +
+    (material.pictures?.reduce((total,frame)=>total + frame.preview.length,0) || 0);
 }
 
 export function storageBudget(workspace) {
@@ -32,11 +40,15 @@ export function storageBudget(workspace) {
   return { limit, used, available: Math.max(0, limit * bytesPerMiB - used) };
 }
 
+function samePictures(left = [],right = []) {
+  return left.length === right.length && left.every((frame,index)=>frame.start === right[index].start && frame.preview === right[index].preview);
+}
+
 function sameMaterial(left, right) {
   return left.type === right.type && (left.type === "pending" ? left.url === right.url :
     left.text === right.text && left.name === right.name && left.url === right.url && left.mediaName === right.mediaName &&
       left.preview === right.preview && left.sourceInfo?.originalUrl === right.sourceInfo?.originalUrl &&
-      left.sourceInfo?.evidence === right.sourceInfo?.evidence);
+      left.sourceInfo?.evidence === right.sourceInfo?.evidence && samePictures(left.pictures,right.pictures));
 }
 
 export function storeMaterials(workspace, materials) {
