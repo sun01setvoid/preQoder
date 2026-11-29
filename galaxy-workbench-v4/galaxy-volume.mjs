@@ -84,18 +84,23 @@ export function createStellarField(positions,colors,sizes,alphas,resolution,opti
   const material=new THREE.ShaderMaterial({
     uniforms:{...optics.uniforms,resolution:{value:resolution}},vertexColors:true,transparent:true,
     depthWrite:false,blending:THREE.AdditiveBlending,
-    vertexShader:`attribute float size;attribute float alpha;uniform float resolution;
-      varying vec3 tint;varying vec3 stellarPosition;varying float opacity;varying float stellarSize;
-      void main(){tint=color;stellarPosition=position;vec4 p=modelViewMatrix*vec4(position,1.0);
+    vertexShader:opticalRayGLSL+`
+      attribute float size;attribute float alpha;uniform float resolution;
+      varying vec3 tint;varying vec3 transmission;varying float opacity;varying float stellarSize;
+      void main(){tint=color;vec4 p=modelViewMatrix*vec4(position,1.0);
         gl_Position=projectionMatrix*p;
+        // Dust is a smooth low-frequency field, so one transmission sample
+        // per star (vertex) is visually identical to per-fragment sampling
+        // and removes up to 12 3D-texture fetches from every fragment.
+        transmission=foregroundTransmission(position);
         float projectedSize=size*resolution/-p.z;
         float angularSize=projectedSize*length(modelMatrix[0].xyz);
         stellarSize=clamp(angularSize,1.0,14.0);gl_PointSize=stellarSize;
         float referenceCoverage=min(1.0,projectedSize*projectedSize);
         float scaledCoverage=min(1.0,angularSize*angularSize);
         opacity=alpha*max(.65,referenceCoverage)*scaledCoverage/max(.00001,referenceCoverage);}`,
-    fragmentShader:opticalRayGLSL+`
-      varying vec3 tint;varying vec3 stellarPosition;varying float opacity;varying float stellarSize;
+    fragmentShader:`
+      varying vec3 tint;varying vec3 transmission;varying float opacity;varying float stellarSize;
       void main(){
         float light=.48;
         if(stellarSize>1.0){
@@ -105,7 +110,6 @@ export function createStellarField(positions,colors,sizes,alphas,resolution,opti
           light=mix(.48,gaussian,smoothstep(1.0,2.1,stellarSize));
         }
         if(light*opacity<.0015)discard;
-        vec3 transmission=foregroundTransmission(stellarPosition);
         gl_FragColor=vec4(tint*transmission,light*opacity);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

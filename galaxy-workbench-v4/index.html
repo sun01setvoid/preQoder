@@ -8,25 +8,25 @@
   <script type="importmap" data-release-modules>
 {
     "imports": {
-        "./app.mjs": "./app.mjs?v=8aab11d7cab1",
+        "./app.mjs": "./app.mjs?v=a32638a29d0b",
         "./artifact-kinds.mjs": "./artifact-kinds.mjs?v=2ed5c1c18daa",
         "./artifact-lab.mjs": "./artifact-lab.mjs?v=3ca6072a8ce2",
         "./artifact-surfaces.mjs": "./artifact-surfaces.mjs?v=d89147127c35",
-        "./artifact-versions.mjs": "./artifact-versions.mjs?v=0eadb5ba48b4",
+        "./artifact-versions.mjs": "./artifact-versions.mjs?v=35513c9206c6",
         "./astral-artifacts.mjs": "./astral-artifacts.mjs?v=0e4774e56132",
         "./batch-controller.mjs": "./batch-controller.mjs?v=698b122c8b82",
         "./catalog.mjs": "./catalog.mjs?v=8889b7117b02",
         "./celestial-kinds.mjs": "./celestial-kinds.mjs?v=6cb9314131e5",
         "./celestial-model.mjs": "./celestial-model.mjs?v=8324de9cee65",
         "./celestial-shapes.mjs": "./celestial-shapes.mjs?v=90d4fcb9a2f0",
-        "./cosmic-structure.mjs": "./cosmic-structure.mjs?v=00271f9cfeea",
+        "./cosmic-structure.mjs": "./cosmic-structure.mjs?v=8cc04549fdde",
         "./functional-artifacts.mjs": "./functional-artifacts.mjs?v=457d2de2245e",
         "./galaxy-density.mjs": "./galaxy-density.mjs?v=9c8469d39c0d",
         "./galaxy-exhibit.mjs": "./galaxy-exhibit.mjs?v=e9104ab5a20a",
         "./galaxy-lab.mjs": "./galaxy-lab.mjs?v=21127dbd7980",
-        "./galaxy-volume.mjs": "./galaxy-volume.mjs?v=6a8e42577e52",
+        "./galaxy-volume.mjs": "./galaxy-volume.mjs?v=b6e01d6f51e2",
         "./galaxy-worker.mjs": "./galaxy-worker.mjs?v=22a48f2008ce",
-        "./icons.mjs": "./icons.mjs?v=a3e9ccea3ff9",
+        "./icons.mjs": "./icons.mjs?v=44e64c381da1",
         "./library-view.mjs": "./library-view.mjs?v=3592d0ed0312",
         "./library.mjs": "./library.mjs?v=250955303c1c",
         "./link-material.mjs": "./link-material.mjs?v=58b24be32e03",
@@ -45,8 +45,8 @@
         "./route.mjs": "./route.mjs?v=4a56b0f29c82",
         "./sky.mjs": "./sky.mjs?v=e7c64f794551",
         "./source-view.mjs": "./source-view.mjs?v=3b5f73f7d067",
-        "./space-scene.mjs": "./space-scene.mjs?v=d3662c0fdc5b",
-        "./star-map.mjs": "./star-map.mjs?v=c9434b32d0f2",
+        "./space-scene.mjs": "./space-scene.mjs?v=750fcf18ba8d",
+        "./star-map.mjs": "./star-map.mjs?v=849315e9d740",
         "./taxonomy-controller.mjs": "./taxonomy-controller.mjs?v=017e1b1c0f66",
         "./taxonomy-view.mjs": "./taxonomy-view.mjs?v=fa2b80d1cc45",
         "./taxonomy.mjs": "./taxonomy.mjs?v=8226564f5242",
@@ -62,10 +62,11 @@
 }
   </script>
   <title>银河永恒 · 个人 Skill 星图</title>
+  <link rel="modulepreload" href="./vendor/three/three.module.js">
   <link rel="icon" type="image/svg+xml" href="./assets/galaxy-mark.svg">
-  <link rel="stylesheet" href="./styles.css?v=ab3026e7cbbe">
+  <link rel="stylesheet" href="./styles.css?v=7fdd48715cc9">
   <link rel="stylesheet" href="./cinematic.css?v=b5569a79741f">
-  <link rel="stylesheet" href="./icons.css?v=a4db84eabcae">
+  <link rel="stylesheet" href="./icons.css?v=7e477143ec14">
   <link rel="stylesheet" href="./sculpture.css?v=831c2dcbb357">
   <link rel="stylesheet" href="./classification.css?v=fb320c50d2ef">
 <link rel="stylesheet" href="./presentation.css?v=942d57cbcfc1">
@@ -73,6 +74,7 @@
 </head>
 <body>
 <section id="galaxy-workbench" class="gw" aria-label="银河永恒工作台">
+  <a class="gw-skip-link" href="#gw-query">跳到搜索</a>
   <header class="gw-header">
     <div class="gw-brand"><svg class="gw-logomark" width="34" height="34" viewBox="0 0 34 34" fill="none" aria-hidden="true"><g transform="translate(17 17) rotate(-28)" stroke="currentColor" stroke-width="1.1"><path d="M1-2C-7-8-17-1-11 5S7 9 12 2M-1 2C7 8 17 1 11-5S-7-9-12-2"/><ellipse rx="15" ry="10" opacity=".32"/><circle r="2.2" fill="currentColor" stroke="none"/></g></svg><div><h1><span>银河永恒</span></h1><p>个人 Skill 星图</p></div></div>
     <nav class="gw-nav" aria-label="工作台">
@@ -80,6 +82,11 @@
       <button type="button" data-mode="route" aria-pressed="false"><span class="gw-command-icon" data-icon="workflow" aria-hidden="true"></span>任务路线</button>
       <button type="button" data-mode="source" aria-pressed="false"><span class="gw-command-icon" data-icon="extract" aria-hidden="true"></span>素材提取</button>
     </nav>
+    <div class="gw-quick" role="group" aria-label="常用功能">
+      <button type="button" data-action="open-favorites"><span class="gw-command-icon" data-icon="bookmark" aria-hidden="true"></span>收藏</button>
+      <button type="button" data-action="open-directory"><span class="gw-command-icon" data-icon="import" aria-hidden="true"></span>导入</button>
+      <button type="button" data-action="backup-workspace"><span class="gw-command-icon" data-icon="export" aria-hidden="true"></span>备份</button>
+    </div>
     <button class="gw-secondary gw-presentation" type="button" data-action="toggle-presentation" aria-label="沉浸星图" title="沉浸星图" aria-pressed="false"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.25" aria-hidden="true"><path d="M7 3H3v4m10-4h4v4M3 13v4h4m10-4v4h-4"/><circle cx="10" cy="10" r="3"/></svg><span>沉浸星图</span></button>
     <button class="gw-secondary gw-change" type="button" data-mode="activity" aria-pressed="false"><span class="gw-command-icon" data-icon="history" aria-hidden="true"></span>变更 <span data-unread hidden>0</span></button>
   </header>
@@ -128,6 +135,6 @@
   <div class="gw-exhibit" aria-label="星仪天枢展览" hidden></div>
   <div class="gw-visually-hidden" aria-live="polite" data-announcement></div>
 </section>
-<script type="module" src="./app.mjs?v=8aab11d7cab1"></script>
+<script type="module" src="./app.mjs?v=a32638a29d0b"></script>
 </body>
 </html>

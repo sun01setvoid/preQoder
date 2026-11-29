@@ -124,6 +124,15 @@ function createSolidBatches(scene) {
   };
 }
 
+function showFallbackNote(stage) {
+  if (stage.querySelector(".gw-space-note")) return;
+  const note = document.createElement("p");
+  note.className = "gw-space-note";
+  note.setAttribute("role", "status");
+  note.textContent = "当前设备不支持 3D，已切换为平面星图";
+  stage.append(note);
+}
+
 export function createSpaceScene(stage) {
   const workbench = stage.closest("#galaxy-workbench");
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -135,6 +144,7 @@ export function createSpaceScene(stage) {
     renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "low-power" });
   } catch {
     stage.dataset.space = "fallback";
+    showFallbackNote(stage);
     return { update() {} };
   }
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
@@ -242,9 +252,9 @@ export function createSpaceScene(stage) {
 
   function placeLabels(layout, time) {
     const occupied = [];
-    const priority = ({ focus, leaving }) => (focus ? 5 : 0) - (leaving ? 10 : 0);
+    const priority = ({ focus, leaving, hovered }) => (focus ? 5 : 0) + (hovered ? 4 : 0) - (leaving ? 10 : 0);
     for (const entry of layout.sort((a, b) => priority(b) - priority(a))) {
-      const { motion, parts, labelBounds, leaving, shiftX, shiftY } = entry;
+      const { motion, parts, labelBounds, leaving, shiftX, shiftY, focus, hovered } = entry;
       if (!labelBounds.length) continue;
       const box = {
         left: Math.min(...labelBounds.map(rect => rect.left)) + shiftX,
@@ -256,7 +266,9 @@ export function createSpaceScene(stage) {
         box.left < other.right + 5 && box.right > other.left - 5 &&
         box.top < other.bottom + 4 && box.bottom > other.top - 4);
       let alpha = 0;
-      if (!blocked && motion.alpha > .006) {
+      // The focused / hovered node always shows its name, even if its label
+      // overlaps another node's; it claims the space first (see priority).
+      if ((!blocked || focus || hovered) && motion.alpha > .006) {
         motion.labelStarted ??= time;
         alpha = reduced.matches ? 1 : Math.min(1, Math.max(0, (time - motion.labelStarted) / 100));
         if (leaving) alpha *= Math.max(0, 1 - (time - motion.fadeStarted) / 75);
@@ -452,11 +464,13 @@ export function createSpaceScene(stage) {
       pitch = [0, .99, -.60][presetView];
       yaw = 0;
       stage.dataset.cosmicView = ["oblique", "face-on", "edge-on"][presetView];
-      button.title = ["倾斜视角", "俯视星系", "侧视星系"][presetView];
+      const viewName = ["倾斜视角", "俯视星系", "侧视星系"][presetView];
+      button.title = viewName;
+      button.setAttribute("aria-label", `当前：${viewName}，点击切换视角`);
     }
     else if (action === "in") zoom = Math.min(1.35, zoom + .12);
     else if (action === "out") zoom = Math.max(.8, zoom - .12);
-    else if (action === "reset") { zoom = 1; pointerPending = false; yaw = pitch = pointerX = pointerY = 0; presetView = 0; stage.dataset.cosmicView = "oblique"; controls.querySelector('[data-space-action="view"]').title = "倾斜视角";  }
+    else if (action === "reset") { zoom = 1; pointerPending = false; yaw = pitch = pointerX = pointerY = 0; presetView = 0; stage.dataset.cosmicView = "oblique"; const viewButton = controls.querySelector('[data-space-action="view"]'); viewButton.title = "倾斜视角"; viewButton.setAttribute("aria-label", "切换星系视角");  }
     else {
       paused = !paused;
       button.setAttribute("aria-label", paused ? "继续星空动效" : "暂停星空动效");
@@ -506,6 +520,7 @@ export function createSpaceScene(stage) {
   observer.observe(stage.querySelector(".gw-marks"), { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "data-node"] });
   canvas.addEventListener("webglcontextlost", event => {
     event.preventDefault(); disposed = true; stage.dataset.space = "fallback";
+    showFallbackNote(stage);
     for (const button of records.keys()) {
       button.style.removeProperty("translate"); button.style.removeProperty("opacity");
     }

@@ -11,11 +11,16 @@ export async function createWorkbenchServer({root=resolve(project,'galaxy-workbe
  const base=await realpath(root);
  const previewLink=createLinkPreviewHandler(readLink);
  return createServer(async(req,res)=>{
-   res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Cache-Control','no-cache');res.setHeader('Referrer-Policy','no-referrer');
+   res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');
+   let url;
+   try{url=new URL(req.url,'http://127.0.0.1');}catch{res.writeHead(400).end();return;}
+   // Versioned assets (?v=<content hash>) are immutable; everything else
+   // (HTML, unversioned, API) still revalidates on every load.
+   res.setHeader('Cache-Control',url.searchParams.has('v')?'public, max-age=31536000, immutable':'no-cache');
    if ((req.url || '').split('?')[0] === '/api/link-preview') { await previewLink(req,res); return; }
    if(!['GET','HEAD'].includes(req.method)){res.writeHead(405,{'Allow':'GET, HEAD'}).end();return;}
    let path;
-   try{path=decodeURIComponent(new URL(req.url,'http://127.0.0.1').pathname);}catch{res.writeHead(400).end();return;}
+   try{path=decodeURIComponent(url.pathname);}catch{res.writeHead(400).end();return;}
    if(path.includes('\\')||path.includes('\0')){res.writeHead(403).end();return;}
    const requested=resolve(base,'.'+(path==='/'?'/index.html':path));
    if(outside(base,requested)){res.writeHead(403).end();return;}

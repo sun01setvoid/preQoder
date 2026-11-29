@@ -48,7 +48,8 @@ export function iconMarkup(name,accent='') {
   const model = celestialIcon(name);
   if (isCelestialArtifact(model) || isArtifactSymbol(name)) {
     // The classification editor retains explicit legacy ornaments and color previews.
-    const key = name === "folder" && accent ? artifactImageKey(name, accent) : isCelestialArtifact(model) ? model + "-icon" : model;
+    // List-size renders use the 112px "-icon" variant, never the 256/480px original.
+    const key = name === "folder" && accent ? artifactImageKey(name, accent) + "-icon" : isCelestialArtifact(model) ? model + "-icon" : model + "-icon";
     return `<img class="gw-icon gw-icon-3d" src="./assets/artifacts/${key}.png?v=${artifactVersions[key]||'initial'}" width="24" height="24" alt="" decoding="async" aria-hidden="true">`;
   }
   return `<svg class="gw-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${drawings[name] || drawings.document}</svg>`;

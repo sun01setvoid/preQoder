@@ -18,6 +18,11 @@ import { createWorkbenchView } from "./workbench-view.mjs";
 
 const root = document.getElementById("galaxy-workbench");
 mountIcons(root);
+// Mac 上快捷键实际是 Command 键，提示不要写 Ctrl。
+if (/Mac|iPhone|iPad/.test(navigator.platform)) {
+  const shortcut = root.querySelector(".gw-search kbd");
+  if (shortcut) shortcut.textContent = "⌘K";
+}
 const exhibit = createGalaxyExhibit(root);
 
 const emptyFilters = () => ({ kind: "", directoryId: "" });
@@ -44,6 +49,7 @@ let database = null;
 let storageRevision = 0;
 let directoryOperation = 0;
 let fileOperation = 0;
+let searchAnnounceTimer = 0;
 const { panel, query, chart, renderChrome, renderPanel, render, say } = createWorkbenchView(root, state, () => tree);
 
 function markActivityViewed() {
@@ -401,7 +407,7 @@ const handlers = {
   "open-directory": () => activate("directory"),
   "more-directory": () => { state.directory.limit += 12; renderPanel(); },
   "accept-directory": acceptImport,
-  "open-favorites": () => { state.favoritesOnly = true; render(); },
+  "open-favorites": () => { state.favoritesOnly = true; activate("browse"); },
   "favorite": id => commit(workspace => {
     if (workspace.favorites.includes(id)) workspace.favorites = workspace.favorites.filter(item => item !== id);
     else workspace.favorites.push(id);
@@ -605,6 +611,15 @@ query.addEventListener("input", () => {
   state.mode = "browse";
   state.favoritesOnly = false;
   render();
+  // Debounced so screen readers hear one count per pause, not per keystroke.
+  window.clearTimeout(searchAnnounceTimer);
+  searchAnnounceTimer = window.setTimeout(() => {
+    const text = state.query.trim();
+    if (!text) { query.removeAttribute("aria-expanded"); return; }
+    const shown = panel.querySelectorAll("[data-search-results] button").length;
+    query.setAttribute("aria-expanded", String(shown > 0));
+    say(shown ? `已显示 ${shown} 项匹配` : "没有找到匹配的资产");
+  }, 400);
 });
 
 query.addEventListener("keydown", event => {

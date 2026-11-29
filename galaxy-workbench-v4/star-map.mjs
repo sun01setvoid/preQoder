@@ -139,6 +139,15 @@ function pathBetween(from, to, route) {
   return `M ${from.x} ${from.y} Q ${(from.x + to.x) / 2} ${(from.y + to.y) / 2 - bend} ${to.x} ${to.y}`;
 }
 
+function showFallbackNote(stage) {
+  if (stage.querySelector(".gw-space-note")) return;
+  const note = document.createElement("p");
+  note.className = "gw-space-note";
+  note.setAttribute("role", "status");
+  note.textContent = "当前设备不支持 3D，已切换为平面星图";
+  stage.append(note);
+}
+
 export function createStarMap(root, layout) {
   const stage = root.querySelector(".gw-stage");
   const sky = stage.querySelector(".gw-sky");
@@ -151,6 +160,7 @@ export function createStarMap(root, layout) {
   let signature = "";
   let generation = 0;
   let previous = [];
+  let lastTiles = [];
   let raf = 0;
   let linkFrame = 0;
   let skySize = "";
@@ -161,7 +171,30 @@ export function createStarMap(root, layout) {
     space = createSpaceScene(stage);
     space.update(sceneOptions);
     space.setConnections?.(spaceConnections);
-  }).catch(() => { stage.dataset.space = "fallback"; });
+  }).catch(() => { stage.dataset.space = "fallback"; showFallbackNote(stage); });
+
+  // Arrow keys move between star-map nodes by their on-screen position,
+  // so keyboard users are not limited to Tab order.
+  marks.addEventListener("keydown", event => {
+    const direction = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[event.key];
+    if (!direction) return;
+    const button = event.target.closest(".gw-node");
+    const current = button && lastTiles.find(tile => tile.id === button.dataset.node);
+    if (!current) return;
+    let best = null, bestScore = Infinity;
+    for (const tile of lastTiles) {
+      if (tile.id === current.id) continue;
+      const dx = tile.x - current.x, dy = tile.y - current.y;
+      const along = dx * direction[0] + dy * direction[1];
+      if (along <= 0) continue;
+      const perp = Math.abs(dx * direction[1] - dy * direction[0]);
+      const score = perp * 2 + along * .5;
+      if (score < bestScore) { bestScore = score; best = tile; }
+    }
+    if (!best) return;
+    event.preventDefault();
+    elements.get(best.id)?.button.focus({ preventScroll: true });
+  });
 
   function place(button, point) {
     if (stage.dataset.space === "ready" && space?.move) {
@@ -278,6 +311,7 @@ export function createStarMap(root, layout) {
     const current = ++generation;
     window.cancelAnimationFrame(raf);
     const present = tiles.map(tile => ({ ...tile, x: w * tile.point[0], y: topInset+plotHeight*tile.point[1] }));
+    lastTiles = present;
     const active = document.activeElement;
     const end = present[0];
     const priorFocus = previous.find(tile => tile.focus) || previous[0];
