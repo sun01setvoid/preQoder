@@ -55,3 +55,28 @@ test("读取前拒绝空文件、超过容量的视频和已取消的请求", as
   controller.abort();
   await assert.rejects(readVideoText(new Blob(["video"]), { signal: controller.signal }), { name: "AbortError" });
 });
+
+test("精读只采用同一画面中的可比文本，水印即使更长也不覆盖提示词", async () => {
+  const { preservesOcrLayout } = await import("../video-text.mjs");
+  const first = "直播间关注博主，继续观看教程。\n你的任务是从电商评价提取所需的信息。";
+  assert.equal(preservesOcrLayout(first, "直播间关注博主，继续观看教程。\n平台保留所有对应的服务版权和用户信息。"),false);
+  assert.equal(preservesOcrLayout(first, "直播问关注博主，继续观看教程。\n你的任务是从电商评价中提取所需的信息。"),true);
+});
+
+test("精读不能让结构相同但内容相异的表格替换原图证据", async () => {
+  const { preservesOcrLayout } = await import("../video-text.mjs");
+  const first = "| 产品 | 部门 | 评价摘要 |\n| --- | --- | --- |\n| 熊猫毛域玩具 | 客服部 | 希望有更大的选择 |\n| 台灯 | 运输部 | 提前一天送达 |";
+  const good = first.replace("毛域","毛绒").replace("提前一天送达","提前一天送达。");
+  const wrong = "| 日期 | 作者 | 字幕标题 |\n| --- | --- | --- |\n| 12月 | 王先生 | 请签收发票 |\n| 10月 | 吴女士 | 及时关注课程 |";
+  assert.equal(preservesOcrLayout(first,good),true);
+  assert.equal(preservesOcrLayout(first,wrong),false);
+  assert.equal(preservesOcrLayout(first,good.split("\n").slice(0,-1).join("\n")),false);
+});
+
+test("同帧的大表格不能掩盖丢失的 Prompt", async () => {
+  const { preservesOcrLayout } = await import("../video-text.mjs");
+  const prompt = "Return the most consequential findings as plain language, with no incorrect or fictional assumptions.";
+  const rows = Array.from({length:12}, (_,index) => "| Station " + index + " | reported unknown wind speed, closed due to weather conditions |");
+  const table = ["| Station | Weather |", "| --- | --- |", ...rows].join("\n");
+  assert.equal(preservesOcrLayout("Prompt: " + prompt + "\n" + table,table,[prompt]),false);
+});

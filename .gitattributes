@@ -6,3 +6,4 @@
 *.md text eol=lf
 *.yml text eol=lf
 *.py text eol=lf
+galaxy-workbench-v4/vendor/paddleocr/0.4.2/* -text -diff

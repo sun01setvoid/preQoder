@@ -2,6 +2,8 @@ import { validMaterialPreview } from "./material-storage.mjs";
 
 const encoder = new TextEncoder();
 export const maxVideoEvidenceBytes = 1024 * 1024;
+const maxFrameLines = 128;
+const maxFrameCharacters = 8_192;
 export const videoPictureCue = /^preqoder-picture-\d+$/;
 export const videoDescriptionNote = "NOTE preqoder-video-description";
 
@@ -17,7 +19,16 @@ function vttText(text) {
 }
 
 function surface(text) {
-  return vttText(text.split(/\r?\n/).map(line=>line.trim()).filter(Boolean).slice(0,48).join("\n").slice(0,2400));
+  const lines = text.split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
+  const kept = [];
+  let characters = 0;
+  for (const line of lines) {
+    const nextSize = line.length + Number(kept.length > 0);
+    if (kept.length === maxFrameLines || characters + nextSize > maxFrameCharacters) break;
+    kept.push(line);
+    characters += nextSize;
+  }
+  return { text:vttText(kept.join("\n")), clipped:kept.length < lines.length };
 }
 
 export function addVideoPictures(source, scan) {
@@ -33,7 +44,8 @@ export function addVideoPictures(source, scan) {
     [...description,...speech].reduce((total,block)=>total + encoder.encode(block).byteLength + 2,0);
   let clipped = false;
   for (const frame of scan.frames) {
-    const text = surface(frame.text);
+    const {text,clipped:frameClipped} = surface(frame.text);
+    clipped ||= frameClipped;
     if (!text) continue;
     const cue = [
       "preqoder-picture-" + cues.length,
@@ -50,6 +62,8 @@ export function addVideoPictures(source, scan) {
     scan.scanMode === "seek" ? "兼容扫描 " + scan.scanned + " 个时间点" : "视频画面";
   const pictureNotice = pass + " · OCR " + scan.sampled + " 个候选画面 · " +
     (cues.length ? cues.length + " 组画面文字" : "未取得可预览的画面文字") +
+    (scan.ocrEngines?.length ? " · " + scan.ocrEngines.join(" / ") : "") +
+    (scan.incomplete ? " · 识别提前结束，已保留可读证据" : "") +
     (clipped ? " · 部分画面文字超出原文容量" : "");
   if (!cues.length) return {source:{...source,pictureNotice},pictures};
 
@@ -60,7 +74,7 @@ export function addVideoPictures(source, scan) {
     source:{
       ...source,evidence:timed ? source.evidence : "frames",text:"WEBVTT\n\n" + [...description,...cues].join("\n\n"),
       notice:description.length ? source.notice.replace("可读取的内容为作品简介。","已保留作品简介。") : source.notice,
-      pictureNotice,pictureFocus:scan.focusTime,
+      pictureNotice,pictureFocus:scan.focusTime,pictureRefined:scan.refined,
     },
     pictures,
   };

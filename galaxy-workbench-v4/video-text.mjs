@@ -2,6 +2,8 @@ import { maxVideoPictures, validMaterialPreview } from "./material-storage.mjs";
 import { createKeyframePicker } from "./video-keyframes.mjs";
 import { scanDecodedFrames } from "./video-frame-scan.mjs";
 import { withTextRecognizer } from "./photo-text.mjs";
+import { createPaddleVideoOcr, paddleReviewEngine, paddleVideoEngine, PaddleVideoOcrError } from "./paddle-video-ocr.mjs";
+import { splitOcrText } from "./ocr-layout.mjs";
 
 const maxVideoBytes = 512 * 1024 * 1024;
 const maxDuration = 600;
@@ -142,7 +144,33 @@ function frameTextKey(text) {
     .trim();
 }
 
-export async function readVideoText(blob, { signal, progress, focusTime } = {}) {
+function textPairs(text) {
+  const chars = [...text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu,"")];
+  if (chars.length < 2) return new Set(chars);
+  return new Set(chars.slice(1).map((char,index) => chars[index] + char));
+}
+
+function readbackCoverage(before, after) {
+  const original = textPairs(before);
+  if (!original.size) return 1;
+  const verified = textPairs(after);
+  return [...original].filter(pair => verified.has(pair)).length / original.size;
+}
+
+export function preservesOcrLayout(original, refined, prompts = []) {
+  if (!refined || readbackCoverage(original,refined) < .65) return false;
+  if (prompts.some(prompt => readbackCoverage(prompt,refined) < .78)) return false;
+  const tables = text => splitOcrText(text).filter(block => block.type === "table");
+  const verified = tables(refined);
+  return tables(original).every(before => verified.some(after =>
+    after.header.length === before.header.length && after.rows.length >= before.rows.length &&
+    readbackCoverage(before.header.join(" "),after.header.join(" ")) >= .65 &&
+    after.rows.flat().filter(Boolean).length >= before.rows.flat().filter(Boolean).length &&
+    readbackCoverage(before.rows.flat().join(" "),after.rows.flat().join(" ")) >= .65
+  ));
+}
+
+export async function readVideoText(blob, { signal, progress, focusTime, reviewFrames } = {}) {
   signal?.throwIfAborted();
   if (!(blob instanceof Blob) || !blob.size) throw new Error("请选择有内容的视频文件。");
   if (blob.size > maxVideoBytes) throw new Error("视频超过 512 MiB，请截取需要识别的片段。");
@@ -173,27 +201,84 @@ export async function readVideoText(blob, { signal, progress, focusTime } = {}) 
     });
     const discovery = decoded || await scanBySeeking(video,duration,signal,progress);
     const times = ocrTimes(duration,discovery.times,focusTime);
-    progress?.(0,times.length,"ocr");
-    return await withTextRecognizer(async recognize => {
-      const frames = [];
-      const recognized = new Set();
-      const starts = new Set();
-      for (const [index, time] of times.entries()) {
-        const start = await seekFrame(video, time, duration, signal);
+    const frames = [];
+    const recognized = new Set();
+    const starts = new Map();
+    const engines = new Set();
+    let index = 0;
+    async function runOcr(recognize, engine) {
+      while (index < times.length) {
+        const start = await seekFrame(video, times[index], duration, signal);
         drawFrame(frameContext, video, video.videoWidth, video.videoHeight, maxOcrEdge);
         const text = await recognize(frame);
         const key = frameTextKey(text);
         if (key && !recognized.has(key) && !starts.has(start)) {
           frames.push({ start, text, preview: framePreview(previewContext, frame) });
           recognized.add(key);
-          starts.add(start);
+          starts.set(start,times[index]);
         }
-        progress?.(index + 1,times.length,"ocr");
+        engines.add(engine);
+        index++;
+        progress?.(index,times.length,"ocr");
       }
-      signal?.throwIfAborted();
-      frames.sort((left, right) => left.start - right.start);
-      return {duration,sampled:times.length,scanned:discovery.scanned,scanMode:decoded ? "decoded" : "seek",frames};
-    }, { signal, sparse: true });
+    }
+
+    let paddle;
+    progress?.(0,times.length,"ocr-loading");
+    try {
+      paddle = await createPaddleVideoOcr(signal);
+      await runOcr(paddle.recognize, paddleVideoEngine);
+    } catch (error) {
+      if (!(error instanceof PaddleVideoOcrError)) throw error;
+      progress?.(index,times.length,"ocr-fallback");
+    } finally {
+      paddle?.close();
+    }
+    let incomplete = false;
+    if (index < times.length) {
+      try {
+        await withTextRecognizer(recognize => runOcr(recognize, "Tesseract 兼容识别"), { signal, sparse:true });
+      } catch (error) {
+        signal?.throwIfAborted();
+        if (!frames.length) throw error;
+        incomplete = true;
+      }
+    }
+    signal?.throwIfAborted();
+    frames.sort((left, right) => left.start - right.start);
+    const scan = {
+      duration, sampled:times.length, scanned:discovery.scanned, focusTime,
+      scanMode:decoded ? "decoded" : "seek", frames, ocrEngines:[...engines], refined:[], incomplete,
+    };
+    const selected = engines.has(paddleVideoEngine) && reviewFrames?.(scan);
+    if (selected?.length) {
+      const byTime = new Map(frames.map(frame => [Math.round(frame.start * 1000),frame]));
+      let review;
+      progress?.(0,selected.length,"ocr-review");
+      try {
+        review = await createPaddleVideoOcr(signal,{highPrecision:true});
+        for (let index = 0; index < selected.length; index++) {
+          const { time,prompts } = selected[index];
+          const frame = byTime.get(Math.round(time * 1000));
+          if (!frame) continue;
+          await seekFrame(video, starts.get(frame.start), duration, signal);
+          drawFrame(frameContext, video, video.videoWidth, video.videoHeight, maxOcrEdge);
+          const text = await review.recognize(frameContext.canvas);
+          if (preservesOcrLayout(frame.text,text,prompts)) {
+            frame.text = text;
+            scan.refined.push(frame.start);
+          }
+          progress?.(index + 1,selected.length,"ocr-review");
+        }
+      } catch (error) {
+        if (!(error instanceof PaddleVideoOcrError)) throw error;
+      } finally {
+        review?.close();
+      }
+      if (scan.refined.length) scan.ocrEngines.push(paddleReviewEngine);
+    }
+    signal?.throwIfAborted();
+    return scan;
   } finally {
     video.removeAttribute("src");
     video.load();

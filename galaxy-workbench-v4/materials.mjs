@@ -79,6 +79,20 @@ function formatCue(seconds) {
   return [Math.floor(whole / 3600), Math.floor(whole / 60) % 60, whole % 60].map(padded).join(":");
 }
 
+const pictureStepMarker = /^(?:第[一二三四五六七八九十百\d]+步|步骤\s*\d*|step\s+\d+|\d+(?:[、)）]|\.(?!\d))|(?:首先|接下来|然后|其次|最后)(?=[，、:：]))[\s.、,:：\-]*/i;
+const chineseStepAction = /打开|关闭|点击|拖动|选中|选择|设置|准备|上传|下载|输入|输出|导入|导出|添加|删去|删除|去除|替换|修改|编辑|运行|执行|启动|停止|保存|记录|生成|提交|发布|安装|连接|复制|粘贴|核对|检查|确认|验证|读取|获取|搜索|提取|提炼|计算|筛选|过滤|整理|划分|拆分|创建|查询|加载|调整|比较|归纳|提供|编译|移动|缩放|合并|排序|分组|完成/;
+const stepContext = /^(?:将|把|按|用|使用|采用|从|对|在|依照|依据|根据|需要|分别|每[个次条]|先|再)/;
+const englishStepAction = /^(?:open|close|select|click|choose|set|prepare|upload|download|enter|import|export|add|remove|replace|edit|run|start|stop|save|record|generate|submit|install|connect|copy|paste|verify|check|read|search|extract|calculate|filter|create|load|use|summarize|review|sort|group)\b\s+[\p{L}\p{N}]/iu;
+
+export function hasSubstantiveStep(text) {
+  const words = text.normalize("NFKC").trim()
+    .replace(/(?<=\p{Script=Han})\s+(?=\p{Script=Han})/gu,"");
+  const action = chineseStepAction.exec(words);
+  if (!action) return englishStepAction.test(words);
+  if (action.index > 0) return stepContext.test(words);
+  return /[\p{L}\p{N}]/u.test(words.slice(action[0].length));
+}
+
 const captionEntities = {amp:"&", lt:"<", gt:">", nbsp:"\u00a0", lrm:"\u200e", rlm:"\u200f"};
 const timeLine = /^((?:\d{1,3}:)?[0-5]\d:[0-5]\d(?:[.,]\d{1,3})?)\s*-->\s*((?:\d{1,3}:)?[0-5]\d:[0-5]\d(?:[.,]\d{1,3})?)(?:\s|$)/;
 
@@ -92,6 +106,16 @@ function analyzeRow(text, inherited = "") {
     return { role: field || "title", heading: true, inherit: field || "" };
   }
   return { role: rules.find(([, pattern]) => pattern.test(content))?.[0] || inherited || "note", heading: false, inherit: inherited };
+}
+
+function analyzePictureRow(text, inherited) {
+  const row = analyzeRow(text,inherited);
+  if (row.heading || !["step","note"].includes(row.role)) return row;
+  const words = text.normalize("NFKC").replace(/^[-*]\s+/,"");
+  const marker = pictureStepMarker.exec(words);
+  const instruction = words.slice(marker?.[0].length || 0);
+  const actionable = (marker || inherited === "step") && hasSubstantiveStep(instruction);
+  return {...row,role:actionable ? "step" : "note"};
 }
 
 export function readEvidence(text, name = "") {
@@ -149,7 +173,7 @@ export function readEvidence(text, name = "") {
         let inherited = "";
         for (const entry of caption) {
           const words = decode(entry.text);
-          const parsed = analyzeRow(words,inherited);
+          const parsed = analyzePictureRow(words,inherited);
           inherited = parsed.inherit;
           const ms = String(Math.round(start * 1000) % 1000).padStart(3,"0");
           rows.push({...parsed,line:entry.line,label:formatCue(start) + "." + ms + " · 画面",start,end,text:words,channel:"picture"});

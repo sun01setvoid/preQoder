@@ -1,5 +1,6 @@
 import { classificationOptions } from "./taxonomy-view.mjs";
 import { linkEvidenceLabels } from "./link-material.mjs";
+import { splitOcrText } from "./ocr-layout.mjs";
 import { evidenceLabels, evidencePageSize, materialExtensions, readEvidence } from "./materials.mjs";
 import { bytesPerMiB, materialURL, maxMaterialLimitMiB, storageBudget } from "./material-storage.mjs";
 import { versionOf } from "./workspace.mjs";
@@ -101,6 +102,21 @@ function reviewEvidence(material) {
   </section>`;
 }
 
+export function renderPictureText(rows) {
+  const text = rows.map(row => row.text).join("\n");
+  return splitOcrText(text).map(block => {
+    if (block.type === "text") return `<p>${esc(block.text)}</p>`;
+    const head = block.header.map(cell => `<th scope="col">${esc(cell)}</th>`).join("");
+    const body = block.rows.map(row => `<tr>${row.map(cell =>
+      cell ? `<td>${esc(cell)}</td>` : '<td aria-label="未识别"></td>'
+    ).join("")}</tr>`).join("");
+    return `<table class="gw-picture-table" aria-label="画面识别表格">
+      <caption>${block.header.length} 列 · ${block.rows.length} 行</caption>
+      <thead><tr>${head}</tr></thead><tbody>${body}</tbody>
+    </table>`;
+  }).join("");
+}
+
 function renderPicturePreview(material) {
   if (!material.pictures.length || !material.analysis?.rows) return "";
   const rowsByTime = Map.groupBy(material.analysis.rows.filter(row=>row.channel === "picture"),
@@ -123,7 +139,7 @@ function renderPicturePreview(material) {
     <figure class="gw-picture-proof" data-picture-proof>
       <img class="gw-source-image" alt="视频证据截图" src="${esc(current.picture.preview)}">
       <figcaption class="gw-muted">${esc(current.rows[0].label)}</figcaption>
-      <p class="gw-picture-text" data-picture-text>${esc(current.rows.map(row=>row.text).join("\n"))}</p>
+      <div class="gw-picture-text" data-picture-text tabindex="0" role="region" aria-label="画面识别文字">${renderPictureText(current.rows)}</div>
     </figure>
   </section>`;
 }
@@ -139,15 +155,22 @@ function renderLinkPreview(material) {
   const metadata = [source.platform,linkEvidenceLabels[source.evidence],mixedPictures ? "画面 OCR" : "",
     withDescription ? "视频简介" : "",source.author].filter(Boolean).join(" · ");
   const label = source.platform === "本机视频" ? "视频识别预览" : "链接识别预览";
-  const cards = candidates.map(({id,label,selected,draft}) => `<li class="gw-evidence-row">
+  const kinds = Map.groupBy(candidates, candidate => candidate.draft.kind);
+  const rowsByLine = new Map(material.analysis?.rows?.map(row => [row.line,row]));
+  const cards = candidates.map(({id,label,selected,draft}) => {
+    const suffix = kinds.get(draft.kind).length > 1 ? " · " + draft.title : "";
+    const time = draft.selected.map(line => rowsByLine.get(line))
+      .find(row => row?.channel === "picture")?.label;
+    return `<li class="gw-evidence-row">
     <div class="gw-evidence-tools">
-      <label class="gw-scan-choice"><input type="checkbox" data-link-candidate="${esc(id)}" aria-label="选入 ${esc(draft.kind)}"${selected ? " checked" : ""}> ${esc(draft.kind)}</label>
+      <label class="gw-scan-choice"><input type="checkbox" data-link-candidate="${esc(id)}" aria-label="${esc("选入 " + draft.kind + suffix)}"${selected ? " checked" : ""}> ${esc(draft.kind)}</label>
       <button type="button" class="gw-quiet" data-action="select-link-draft" data-value="${esc(id)}"
-        aria-pressed="${preview.active === id}" aria-label="查看 ${draft.kind === "Prompt" ? "Prompt 草稿" : "Skill 草稿"}">查看与编辑</button>
+        aria-pressed="${preview.active === id}" aria-label="${esc("查看 " + (draft.kind === "Prompt" ? "Prompt 草稿" : "Skill 草稿") + suffix)}">查看与编辑</button>
     </div>
     <strong>${esc(draft.title)}</strong>
-    <p class="gw-muted">${esc(label)} · ${draft.selected.length} 段原文</p>
-  </li>`).join("");
+    <p class="gw-muted">${esc(label)} · ${draft.selected.length} 段原文${time ? " · " + esc(time) : ""}</p>
+  </li>`;
+  }).join("");
   return `<section class="gw-review" aria-label="${label}">
     <div class="gw-review-top"><strong>${preview ? "识别预览" : "原文来源"}</strong>${sourceLink(material.sourceUrl)}</div>
     ${sourceLink(source.originalUrl, undefined, "打开提交的链接")}

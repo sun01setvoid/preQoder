@@ -1,5 +1,6 @@
 import { indexTaxonomy } from "./taxonomy.mjs";
-import { fetchLinkPicture, fetchLinkPreview, prepareLinkMaterial } from "./link-material.mjs";
+import { renderPictureText } from "./source-view.mjs";
+import { fetchLinkPicture, fetchLinkPreview, prepareLinkMaterial, selectOcrReviewFrames } from "./link-material.mjs";
 import { addVideoPictures, pictureForRow } from "./video-material.mjs";
 import { composeDraft, evidencePageSize, inspectMaterial, makeAssetFromDraft, materialReference, readMaterialFile } from "./materials.mjs";
 import { storeMaterial } from "./material-storage.mjs";
@@ -191,7 +192,7 @@ export function createMaterialActions(state, hooks) {
         reportReading(material,"正在读取视频画面。");
         try {
           const blob = await fetchLinkPicture(url,request.signal);
-          pictureSource = addVideoPictures(response,await scanPictures(blob,material,request,current));
+          pictureSource = addVideoPictures(response,await scanPictures(blob,response,material,request,current));
           video = {blob,name:response.title || "公开视频"};
         } catch (error) {
           if (!current() || request.signal.aborted) return;
@@ -218,15 +219,19 @@ export function createMaterialActions(state, hooks) {
     if (status) status.textContent = message;
   }
 
-  async function scanPictures(blob, material, request, current) {
+  async function scanPictures(blob, source, material, request, current) {
     const { readVideoText } = await import("./video-text.mjs");
     const focusTime = material.pictureTime === "" ? undefined : Number(material.pictureTime);
     const scan = await readVideoText(blob, {
       signal:request.signal,focusTime,
+      reviewFrames: scan => selectOcrReviewFrames(source,scan),
       progress(completed,total,stage) {
         if (!current()) return;
-        const text = stage === "ocr" ? "识别候选画面 · " + completed + "/" + total :
-          "寻找画面变化 · " + Math.min(100,Math.round(completed / total * 100)) + "%";
+        let text = "寻找画面变化 · " + Math.min(100,Math.round(completed / total * 100)) + "%";
+        if (stage === "ocr-loading") text = "加载本机画面 OCR";
+        if (stage === "ocr-fallback") text = "切换兼容识别 · " + completed + "/" + total;
+        if (stage === "ocr") text = "识别候选画面 · " + completed + "/" + total;
+        if (stage === "ocr-review") text = "精读提示词和表格 · " + completed + "/" + total;
         reportReading(material,text);
       },
     });
@@ -235,7 +240,7 @@ export function createMaterialActions(state, hooks) {
 
   function showSourcePreview(material, response, pictures, video) {
     const {source, name, analysis, candidates} = prepareLinkMaterial(response,draftDefaults(material));
-    const {text,url,pictureFocus,...info} = source;
+    const {text,url,pictureFocus,pictureRefined,...info} = source;
     clearVideo();
     if (video) material.video = {url:URL.createObjectURL(video.blob),name:video.name};
     material.sourceInfo = info;
@@ -272,12 +277,12 @@ export function createMaterialActions(state, hooks) {
     renderPanel();
     const current = () => turn === fileOperation && state.material === material;
     try {
-      const scan = await scanPictures(file,material,request,current);
-      if (!current()) return;
       const source = {
         url:attachedURL,originalUrl,title:file.name.replace(/\.[^.]+$/,""),platform:"本机视频",
         type:"video",evidence:"unavailable",author:"",notice:"",text:"",
       };
+      const scan = await scanPictures(file,source,material,request,current);
+      if (!current()) return;
       const pictureSource = addVideoPictures(source,scan);
       showSourcePreview(material,pictureSource.source,pictureSource.pictures,{blob:file,name:file.name});
     } catch (error) {
@@ -397,7 +402,9 @@ export function createMaterialActions(state, hooks) {
       material.pictureLine = rows[0].line;
       figure.querySelector("img").src = frame.preview;
       figure.querySelector("figcaption").textContent = row.label;
-      figure.querySelector("[data-picture-text]").textContent = rows.map(entry=>entry.text).join("\n");
+      const transcript = figure.querySelector("[data-picture-text]");
+      transcript.innerHTML = renderPictureText(rows);
+      transcript.scrollTop = 0;
       const choice = panel.querySelector("#gw-picture-choice");
       if (choice) choice.value = String(material.pictureLine);
     }

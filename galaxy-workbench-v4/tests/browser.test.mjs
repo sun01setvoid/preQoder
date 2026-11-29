@@ -35,6 +35,7 @@ const mime = new Map([
   [".mjs", "text/javascript; charset=utf-8"],
   [".js", "text/javascript; charset=utf-8"],
   [".gz", "application/octet-stream"],
+  [".tar", "application/x-tar"],
   [".wasm", "application/wasm"],
   [".jpg", "image/jpeg"],
   [".png", "image/png"],
@@ -397,12 +398,23 @@ test("仅有简介时，手动审阅保持原文且不会读取简介里的链�
 
 test("自动找到只闪过几帧的提示词，并把识别文字和画面一起预览", { skip: baseline }, async t => {
   const { page, errors } = await open(t);
+  const external = [];
+  const workers = [];
+  page.on("request", request => {
+    const url = new URL(request.url());
+    if (["http:", "https:"].includes(url.protocol) && url.origin !== origin) external.push(url.href);
+  });
+  page.on("worker", worker => workers.push(worker.url()));
+  assert.equal(workers.some(url => url.includes("/vendor/paddleocr/")), false);
   await button(page,"素材提取").click();
   assert.equal(await page.getByLabel("指定一个视频时间点（秒，可选）").isVisible(), false);
   await page.locator('[data-file="video-ocr"]').setInputFiles(join(materialFixtures,"video-brief-prompt.webm"));
   const gallery = page.getByRole("region",{name:"关键帧预览"});
   await gallery.getByText(/Only return JSON/i).waitFor({timeout:65000});
   const scan = page.getByRole("region",{name:"视频识别预览"});
+  assert.match(await scan.innerText(), /PaddleOCR.*PP-OCRv[56]/);
+  assert.ok(workers.some(url => url.startsWith(origin + "/vendor/paddleocr/")));
+  assert.deepEqual(external, []);
   assert.match(await scan.innerText(),/扫描 72 帧/,"样片必须通过连续解码检查全部 72 帧");
   const still = gallery.getByRole("img",{name:"视频证据截图"});
   await still.waitFor();
@@ -425,11 +437,13 @@ test("自动找到只闪过几帧的提示词，并把识别文字和画面一�
 
 test("无声视频可从之后出现的画面提取 Prompt，确认后保留画面证据", { skip: baseline }, async t => {
   const { page, errors } = await open(t);
+  await page.route("**/vendor/paddleocr/**/worker-entry-*.js", route => route.abort());
   await button(page,"素材提取").click();
   await page.locator('[data-file="video-ocr"]').setInputFiles(join(materialFixtures,"video-screen-prompt.webm"), {timeout:5000});
   const review = page.getByRole("region",{name:"视频识别预览"});
   await review.getByText("本机视频 · 画面 OCR",{exact:true}).waitFor({timeout:65000});
   assert.match(await review.innerText(),/原画面里的 Prompt/);
+  assert.match(await review.innerText(),/Tesseract 兼容识别/);
   const sourceDraft = await page.getByRole("textbox",{name:"草稿正文"}).inputValue();
   assert.match(sourceDraft,/You are the event editor[\s\S]*Return only JSON/i);
   const row = page.locator(".gw-evidence-row").filter({hasText:/You are the event editor/i});
