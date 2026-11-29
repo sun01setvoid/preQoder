@@ -41,7 +41,7 @@ export function createCosmicVolume(random,resolution,compact=false){
   population(compact?5000:12500,'bulge');population(compact?4000:11000,'thick-disc');population(compact?1500:4000,'halo');
   let finishReady;
   const ready=new Promise(resolve=>{finishReady=resolve;});
-  const info=source=>({points:fields.reduce((s,f)=>s+f.geometry.attributes.position.count,0),volumeDimensions:group.userData.volumeDimensions||[64,32,64],
+  const info=source=>({points:fields.reduce((s,f)=>s+f.geometry.attributes.position.count,0),volumeDimensions:group.userData.volumeDimensions||[64,16,64],
     source,renderMode:'particle-cloud',components:['bulge','thin-disc','spiral-arms','thick-disc','halo','volumetric-dust-absorption']});
   function complete(reference,source){
     if(disposed)return;
@@ -56,7 +56,7 @@ export function createCosmicVolume(random,resolution,compact=false){
     function fallback(message){
       if(disposed||loaded)return;clearTimeout(workerTimer);worker?.terminate();worker=null;
       group.userData.workerError=message;
-      try{apply(buildGalaxyDust({dimensions:[64,32,64],reference}),buildSpiralStars({reference,count:22000,seed}),'fallback');}
+      try{apply(buildGalaxyDust({dimensions:[64,16,64],reference}),buildSpiralStars({reference,count:22000,seed}),'fallback');}
       catch(error){loaded=true;finishReady({...info('procedural'),quality:'initial',referenceError:error.message});}
     }
     try{
@@ -69,14 +69,21 @@ export function createCosmicVolume(random,resolution,compact=false){
       };
       worker.onerror=event=>{event.preventDefault();fallback(event.message||'Worker unavailable');};
       workerTimer=setTimeout(()=>fallback('Density generation timed out'),15000);
-      worker.postMessage({dimensions:compact?[128,48,128]:[256,64,224],reference,count:compact?110000:360000,seed});
+      // Dust occupies only ~15 of 64 Y rows (range about [-1.9, 1.9] of [-8, 8]);
+      // halving Y halves the texture (3.5 MiB -> 1.75 MiB) and the Worker
+      // compute, at the cost of coarser Y sampling of a smooth thin band.
+      worker.postMessage({dimensions:compact?[128,32,128]:[256,32,224],reference,count:compact?110000:360000,seed});
     }catch(error){fallback(error.message);}
   }
   new THREE.TextureLoader().load('./assets/cosmos/m101-optical.jpg',texture=>{
     if(disposed){texture.dispose();return;}
     try{
-      const image=texture.image,canvas=document.createElement('canvas');canvas.width=image.width;canvas.height=image.height;
-      const context=canvas.getContext('2d',{willReadFrequently:true});context.drawImage(image,0,0);
+      const image=texture.image,canvas=document.createElement('canvas');
+      // The photo only guides x/z morphology via per-pixel lookup; a 320px
+      // downscale keeps the shape while avoiding a 5.1 MB RGBA readback.
+      const scale=Math.min(1,320/image.width);
+      canvas.width=Math.max(1,Math.round(image.width*scale));canvas.height=Math.max(1,Math.round(image.height*scale));
+      const context=canvas.getContext('2d',{willReadFrequently:true});context.drawImage(image,0,0,canvas.width,canvas.height);
       const reference={data:context.getImageData(0,0,canvas.width,canvas.height).data,width:canvas.width,height:canvas.height};
       complete(reference,'m101-morphology-guided');
     }catch{complete(null,'procedural');}
@@ -93,11 +100,11 @@ export function createCosmicVolume(random,resolution,compact=false){
   };
 }
 
-export function createStellarMarker(button, { detail, start, geometryCache }) {
+export function createStellarMarker(button, { detail, start }) {
   const symbol = button.dataset.artifact || "cluster";
   const accent = button.dataset.accent || "#c4cedd";
   const celestial = isCelestialArtifact(symbol);
-  const artifact = celestial ? createCelestialArtifact(symbol, { accent, detail, geometryCache }) : createAstralArtifact(symbol, { accent });
+  const artifact = celestial ? createCelestialArtifact(symbol, { accent, detail }) : createAstralArtifact(symbol, { accent });
   const group = new THREE.Group();
   group.add(artifact.group);
   button.dataset.sculpted = symbol;
@@ -105,10 +112,9 @@ export function createStellarMarker(button, { detail, start, geometryCache }) {
   let tiltX = 0, tiltY = 0;
   return {
     group, symbol, accent, detail, celestial, offsetX: 0, offsetY: 0,
-    sharedSolids: artifact.sharedSolids ?? [],
     points: artifact.group.userData.points || 0,
-    setAppearance({ alpha, hovered, focus, cameraX, cameraY, moving, time, now, pixelRatio, frameStep }) {
-      const easing = moving ? 1 - .83 ** frameStep : 1;
+    setAppearance({ alpha, hovered, focus, cameraX, cameraY, moving, time, now, pixelRatio }) {
+      const easing = moving ? .17 : 1;
       tiltX += (cameraY * .09 - tiltX) * easing;
       tiltY += (cameraX * .17 + (hovered && moving ? .22 : 0) - tiltY) * easing;
       if (celestial) {

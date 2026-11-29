@@ -139,6 +139,15 @@ function pathBetween(from, to, route) {
   return `M ${from.x} ${from.y} Q ${(from.x + to.x) / 2} ${(from.y + to.y) / 2 - bend} ${to.x} ${to.y}`;
 }
 
+function showFallbackNote(stage) {
+  if (stage.querySelector(".gw-space-note")) return;
+  const note = document.createElement("p");
+  note.className = "gw-space-note";
+  note.setAttribute("role", "status");
+  note.textContent = "当前设备不支持 3D，已切换为平面星图";
+  stage.append(note);
+}
+
 export function createStarMap(root, layout) {
   const stage = root.querySelector(".gw-stage");
   const sky = stage.querySelector(".gw-sky");
@@ -151,6 +160,7 @@ export function createStarMap(root, layout) {
   let signature = "";
   let generation = 0;
   let previous = [];
+  let lastTiles = [];
   let raf = 0;
   let linkFrame = 0;
   let skySize = "";
@@ -161,7 +171,30 @@ export function createStarMap(root, layout) {
     space = createSpaceScene(stage);
     space.update(sceneOptions);
     space.setConnections?.(spaceConnections);
-  }).catch(() => { stage.dataset.space = "fallback"; });
+  }).catch(() => { stage.dataset.space = "fallback"; showFallbackNote(stage); });
+
+  // Arrow keys move between star-map nodes by their on-screen position,
+  // so keyboard users are not limited to Tab order.
+  marks.addEventListener("keydown", event => {
+    const direction = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[event.key];
+    if (!direction) return;
+    const button = event.target.closest(".gw-node");
+    const current = button && lastTiles.find(tile => tile.id === button.dataset.node);
+    if (!current) return;
+    let best = null, bestScore = Infinity;
+    for (const tile of lastTiles) {
+      if (tile.id === current.id) continue;
+      const dx = tile.x - current.x, dy = tile.y - current.y;
+      const along = dx * direction[0] + dy * direction[1];
+      if (along <= 0) continue;
+      const perp = Math.abs(dx * direction[1] - dy * direction[0]);
+      const score = perp * 2 + along * .5;
+      if (score < bestScore) { bestScore = score; best = tile; }
+    }
+    if (!best) return;
+    event.preventDefault();
+    elements.get(best.id)?.button.focus({ preventScroll: true });
+  });
 
   function place(button, point) {
     if (stage.dataset.space === "ready" && space?.move) {
@@ -209,10 +242,6 @@ export function createStarMap(root, layout) {
       return { segment, from: source ? index + 1 : priorIndex, to: source ? priorIndex : index + 1 };
     });
     const end = performance.now() + (animate && !reduced.matches ? 410 : 0);
-    const apply = (element, name, value) => {
-      const next = String(value);
-      if (element.getAttribute(name) !== next) element.setAttribute(name, next);
-    };
     const draw = (now, anchors) => {
       if (generation !== current) return;
       let points = anchors && entries.map(({ button }) => anchors.get(button));
@@ -226,20 +255,19 @@ export function createStarMap(root, layout) {
       const center = points[0];
       if (!center) return;
       for (const ring of rings) {
-        apply(ring, "cx", center.x);
-        apply(ring, "cy", center.y);
+        ring.setAttribute("cx", center.x);
+        ring.setAttribute("cy", center.y);
       }
-      segments.forEach(({ segment, from, to }) => apply(segment, "d", pathBetween(points[from], points[to], route)));
+      segments.forEach(({ segment, from, to }) => segment.setAttribute("d", pathBetween(points[from], points[to], route)));
       if (now < end && stage.dataset.space !== "ready") linkFrame = window.requestAnimationFrame(draw);
     };
     spaceConnections = anchors => draw(Infinity, anchors);
     space?.setConnections?.(spaceConnections);
-    if (stage.dataset.space !== "ready" || !space?.move) draw(performance.now());
+    draw(performance.now());
   }
 
   function render() {
-    const stageWidth = stage.clientWidth;
-    const w = marks.clientWidth || stageWidth;
+    const w = marks.clientWidth || stage.clientWidth;
     let h = stage.clientHeight;
     if (!w || !h) return;
     // Reserve the actual path height, then keep enough space for distinct orbits.
@@ -252,9 +280,8 @@ export function createStarMap(root, layout) {
     h=stage.clientHeight;
     const plotHeight=h-topInset-bottomInset;
     const sizeKey = `${w}x${h}:${window.devicePixelRatio}:path${pathOffset.toFixed(2)}`;
-    const skyKey = stageWidth + "x" + h + ":" + window.devicePixelRatio;
-    if (skySize !== skyKey) {
-      skySize = skyKey;
+    if (skySize !== sizeKey) {
+      skySize = sizeKey;
       drawSky(stage, sky);
     }
     const { tiles, route, travel, page } = layout(w);
@@ -278,6 +305,7 @@ export function createStarMap(root, layout) {
     const current = ++generation;
     window.cancelAnimationFrame(raf);
     const present = tiles.map(tile => ({ ...tile, x: w * tile.point[0], y: topInset+plotHeight*tile.point[1] }));
+    lastTiles = present;
     const active = document.activeElement;
     const end = present[0];
     const priorFocus = previous.find(tile => tile.focus) || previous[0];
@@ -342,9 +370,9 @@ export function createStarMap(root, layout) {
       return { button, tile };
     });
     if (enter.length) {
-      // The fallback uses CSS transitions and needs the starting layout flushed.
-      // WebGL already has the origin in its node motion state.
-      if (stage.dataset.space !== "ready" || !space?.move) marks.getBoundingClientRect();
+      // Resolve the initial transform before moving new nodes. The generation
+      // check also covers rapid collapse/reopen and viewport changes.
+      marks.getBoundingClientRect();
       raf = window.requestAnimationFrame(() => {
         if (generation === current) enter.forEach(([button, destination]) => place(button, destination));
       });

@@ -18,6 +18,11 @@ import { createWorkbenchView } from "./workbench-view.mjs";
 
 const root = document.getElementById("galaxy-workbench");
 mountIcons(root);
+// Mac 上快捷键实际是 Command 键，提示不要写 Ctrl。
+if (/Mac|iPhone|iPad/.test(navigator.platform)) {
+  const shortcut = root.querySelector(".gw-search kbd");
+  if (shortcut) shortcut.textContent = "⌘K";
+}
 const exhibit = createGalaxyExhibit(root);
 
 const emptyFilters = () => ({ kind: "", directoryId: "" });
@@ -44,6 +49,7 @@ let database = null;
 let storageRevision = 0;
 let directoryOperation = 0;
 let fileOperation = 0;
+let searchAnnounceTimer = 0;
 const { panel, query, chart, renderChrome, renderPanel, render, say } = createWorkbenchView(root, state, () => tree);
 
 function markActivityViewed() {
@@ -370,8 +376,7 @@ async function copy(text, fallback) {
 }
 
 const {
-  analyzeInput, cancelReading, clearVideo, draftCommit, editInput, focusEvidence, loadMaterial, loadDemo,
-  readLink, readSource, readVideoFile, resetInput, savePending, selectLinkDraft, showCue, toggleLinkDraft, useLinkText, useVideo,
+  analyzeInput, clearVideo, draftCommit, editInput, focusEvidence, loadMaterial, loadDemo, readSource, resetInput, savePending, showCue, useVideo,
 } = createMaterialActions(state, { panel, render, renderPanel, renderGraph: chart.render, say, activate, commit, hasCurrentRoute, getStep, fillStep, navigateMap });
 const { readBatch, cancelBatch, saveBatch, saveLimit } = createBatchActions(state, { panel, renderPanel, commit });
 
@@ -401,7 +406,7 @@ const handlers = {
   "open-directory": () => activate("directory"),
   "more-directory": () => { state.directory.limit += 12; renderPanel(); },
   "accept-directory": acceptImport,
-  "open-favorites": () => { state.favoritesOnly = true; render(); },
+  "open-favorites": () => { state.favoritesOnly = true; activate("browse"); },
   "favorite": id => commit(workspace => {
     if (workspace.favorites.includes(id)) workspace.favorites = workspace.favorites.filter(item => item !== id);
     else workspace.favorites.push(id);
@@ -506,11 +511,6 @@ const handlers = {
   "sample-material": loadDemo,
   "reset-material": resetInput,
   "extract-material": analyzeInput,
-  "read-link": readLink,
-  "cancel-link-reading": cancelReading,
-  "select-link-draft": selectLinkDraft,
-  "save-link-drafts": () => draftCommit("link"),
-  "use-link-text": useLinkText,
   "save-pending": savePending,
   "save-draft": () => draftCommit("draft"),
   "save-raw-material": () => draftCommit("raw"),
@@ -605,6 +605,15 @@ query.addEventListener("input", () => {
   state.mode = "browse";
   state.favoritesOnly = false;
   render();
+  // Debounced so screen readers hear one count per pause, not per keystroke.
+  window.clearTimeout(searchAnnounceTimer);
+  searchAnnounceTimer = window.setTimeout(() => {
+    const text = state.query.trim();
+    if (!text) { query.removeAttribute("aria-expanded"); return; }
+    const shown = panel.querySelectorAll("[data-search-results] button").length;
+    query.setAttribute("aria-expanded", String(shown > 0));
+    say(shown ? `已显示 ${shown} 项匹配` : "没有找到匹配的资产");
+  }, 400);
 });
 
 query.addEventListener("keydown", event => {
@@ -663,8 +672,6 @@ panel.addEventListener("input", event => {
     syncTaskInput();
   } else if (input.id === "gw-material") {
     editInput(input.value);
-  } else if (input.id === "gw-picture-time") {
-    state.material.pictureTime = input.value;
   } else if (input.id === "gw-prompt-scene") {
     const asset = tree.assets.get(state.selected);
     const current = versionOf(asset);
@@ -744,14 +751,9 @@ panel.addEventListener("change", event => {
     else if (input.dataset.file === "material-batch") readBatch(Array.from(input.files));
     else if (input.dataset.file === "backup") readBackup(file);
     else if (input.dataset.file === "video") useVideo(file);
-    else if (input.dataset.file === "video-ocr") readVideoFile(file);
     return;
   }
-  if (input.id === "gw-picture-choice") {
-    showCue(input.value);
-  } else if (input.hasAttribute("data-link-candidate")) {
-    toggleLinkDraft(input.dataset.linkCandidate, input.checked);
-  } else if (input.hasAttribute("data-batch-index")) {
+  if (input.hasAttribute("data-batch-index")) {
     const item = state.batch?.items.find(item => item.index === Number(input.dataset.batchIndex));
     if (!item) return;
     item.selected = input.checked;

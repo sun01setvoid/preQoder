@@ -1,4 +1,3 @@
-import { createCelestialGeometryCache } from "./celestial-model.mjs";
 import { artifactDepthScale } from "./celestial-kinds.mjs";
 import { installArtifactLighting } from "./astral-artifacts.mjs";
 import * as THREE from "./vendor/three/three.module.js";
@@ -71,57 +70,13 @@ function starField(random, count, galaxy, resolutionScale) {
 
 
 
-// Identical opaque surfaces share a draw call. Tinted, fading, and refractive
-// surfaces keep their own material and render order.
-function createSolidBatches(scene) {
-  const batches = new Map();
-  function release(batch) {
-    scene.remove(batch);
-    batch.material.dispose();
-    batch.dispose();
-  }
-  return {
-    update(records) {
-      const surfaces = new Map();
-      for (const record of records.values()) {
-        if (!record.group.visible) continue;
-        for (const mesh of record.sharedSolids) {
-          mesh.visible = true;
-          if (mesh.material.transparent || mesh.material.opacity !== 1) continue;
-          if (!surfaces.has(mesh.geometry)) surfaces.set(mesh.geometry, []);
-          surfaces.get(mesh.geometry).push(mesh);
-        }
-      }
-      for (const batch of batches.values()) batch.visible = false;
-      for (const [geometry, meshes] of surfaces) {
-        if (meshes.length < 2) continue;
-        let batch = batches.get(geometry);
-        if (!batch || batch.instanceMatrix.count < meshes.length) {
-          if (batch) release(batch);
-          const original = meshes[0].material;
-          const material = original.clone();
-          material.onBeforeCompile = original.onBeforeCompile;
-          batch = new THREE.InstancedMesh(geometry, material, Math.ceil(meshes.length / 8) * 8);
-          batch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-          batch.frustumCulled = false;
-          scene.add(batch);
-          batches.set(geometry, batch);
-        }
-        batch.visible = true;
-        batch.count = meshes.length;
-        for (const [index, mesh] of meshes.entries()) {
-          mesh.updateWorldMatrix(true, false);
-          batch.setMatrixAt(index, mesh.matrixWorld);
-          mesh.visible = false;
-        }
-        batch.instanceMatrix.needsUpdate = true;
-      }
-    },
-    dispose() {
-      for (const batch of batches.values()) release(batch);
-      batches.clear();
-    },
-  };
+function showFallbackNote(stage) {
+  if (stage.querySelector(".gw-space-note")) return;
+  const note = document.createElement("p");
+  note.className = "gw-space-note";
+  note.setAttribute("role", "status");
+  note.textContent = "当前设备不支持 3D，已切换为平面星图";
+  stage.append(note);
 }
 
 export function createSpaceScene(stage) {
@@ -135,6 +90,7 @@ export function createSpaceScene(stage) {
     renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "low-power" });
   } catch {
     stage.dataset.space = "fallback";
+    showFallbackNote(stage);
     return { update() {} };
   }
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
@@ -167,8 +123,6 @@ export function createSpaceScene(stage) {
     update();
   }).catch(() => {if(!disposed){stage.dataset.structure = "partial";update();}});
 
-  const geometryCache = createCelestialGeometryCache();
-  const solidBatches = createSolidBatches(scene);
   const records = new Map();
   const motions = new Map();
   const rayPoint = new THREE.Vector3(), direction = new THREE.Vector3(), projected = new THREE.Vector3();
@@ -177,7 +131,6 @@ export function createSpaceScene(stage) {
   let frame = 0, lastTime = 0, count = 0, travel = 0, zoom = 1, visualTime = 0;
   let openingTime = 0, openingLength = 0;
   let pointerX = 0, pointerY = 0, cameraX = 0, cameraY = 0, cameraDepth = 66, yaw = 0, pitch = 0;
-  let inputX = 0, inputY = 0, pointerPending = false;
   let drag = null, pendingUntil = 0, presetView = 0, visualPitch = 0;
   let drawConnections = null;
 
@@ -242,9 +195,9 @@ export function createSpaceScene(stage) {
 
   function placeLabels(layout, time) {
     const occupied = [];
-    const priority = ({ focus, leaving }) => (focus ? 5 : 0) - (leaving ? 10 : 0);
+    const priority = ({ focus, leaving, hovered }) => (focus ? 5 : 0) + (hovered ? 4 : 0) - (leaving ? 10 : 0);
     for (const entry of layout.sort((a, b) => priority(b) - priority(a))) {
-      const { motion, parts, labelBounds, leaving, shiftX, shiftY } = entry;
+      const { motion, parts, labelBounds, leaving, shiftX, shiftY, focus, hovered } = entry;
       if (!labelBounds.length) continue;
       const box = {
         left: Math.min(...labelBounds.map(rect => rect.left)) + shiftX,
@@ -256,7 +209,9 @@ export function createSpaceScene(stage) {
         box.left < other.right + 5 && box.right > other.left - 5 &&
         box.top < other.bottom + 4 && box.bottom > other.top - 4);
       let alpha = 0;
-      if (!blocked && motion.alpha > .006) {
+      // The focused / hovered node always shows its name, even if its label
+      // overlaps another node's; it claims the space first (see priority).
+      if ((!blocked || focus || hovered) && motion.alpha > .006) {
         motion.labelStarted ??= time;
         alpha = reduced.matches ? 1 : Math.min(1, Math.max(0, (time - motion.labelStarted) / 100));
         if (leaving) alpha *= Math.max(0, 1 - (time - motion.fadeStarted) / 75);
@@ -272,7 +227,7 @@ export function createSpaceScene(stage) {
     const moving = !reduced.matches && !paused;
     const openingActive = openingLength > 0 && time - openingTime < openingLength;
     const interacting = drag || openingActive || time < pendingUntil;
-    const interval = interacting ? 0 : width < 500 ? 31 : 15;
+    const interval = width < 500 && !interacting ? 31 : 15;
     if (moving && time - lastTime < interval) { request(); return; }
     const delta = Math.min(.08, Math.max(0, (time - lastTime) / 1000));
     lastTime = time;
@@ -280,15 +235,8 @@ export function createSpaceScene(stage) {
     const opening = moving && openingLength ? Math.max(0, 1 - (time - openingTime) / openingLength) ** 3 : 0;
     size();
     if (!width || !height) return;
-    if (pointerPending) {
-      pointerPending = false;
-      const box = stage.getBoundingClientRect();
-      pointerX = (inputX - box.x) / box.width * 2 - 1;
-      pointerY = (inputY - box.y) / box.height * 2 - 1;
-    }
-    const frameStep = delta * 60;
-    const pointerEase = 1 - .925 ** frameStep;
-    const viewEase = moving ? 1 - .82 ** frameStep : 1;
+    const pointerEase = 1 - .925 ** (delta * 60);
+    const viewEase = moving ? 1 - .82 ** (delta * 60) : 1;
     if (!paused) {
       cameraX += ((reduced.matches ? 0 : pointerX) - cameraX) * pointerEase;
       cameraY += ((reduced.matches ? 0 : pointerY) - cameraY) * pointerEase;
@@ -360,7 +308,7 @@ export function createSpaceScene(stage) {
         record = null;
       }
       if (!record) {
-        record = createStellarMarker(button, { detail, start: time, geometryCache });
+        record = createStellarMarker(button, { detail, start: time });
         scene.add(record.group);
         records.set(button, record);
       }
@@ -400,14 +348,13 @@ export function createSpaceScene(stage) {
       const targetScale = iconDiameter * distanceToCamera / (height * camera.projectionMatrix.elements[5]);
       const legacyScale = (focus ? 1.1 : .72) * (height < 500 ? 2.0 : 1.7);
       markerScale.setScalar(record.celestial ? targetScale : legacyScale * depthScale);
-      record.group.scale.lerp(markerScale, moving ? 1 - .78 ** frameStep : 1);
+      record.group.scale.lerp(markerScale, moving ? .22 : 1);
       record.setAppearance({
         alpha: motion.alpha, hovered, focus, cameraX, cameraY, moving,
-        time: visualTime, now: time, frameStep, pixelRatio: renderer.getPixelRatio(),
+        time: visualTime, now: time, pixelRatio: renderer.getPixelRatio(),
       });
     }
     placeLabels(layout, time);
-    solidBatches.update(records);
     renderer.render(scene, camera);
     canvas.dataset.meshes = String(renderer.info.render.calls);
     canvas.dataset.triangles = String(renderer.info.render.triangles);
@@ -452,11 +399,13 @@ export function createSpaceScene(stage) {
       pitch = [0, .99, -.60][presetView];
       yaw = 0;
       stage.dataset.cosmicView = ["oblique", "face-on", "edge-on"][presetView];
-      button.title = ["倾斜视角", "俯视星系", "侧视星系"][presetView];
+      const viewName = ["倾斜视角", "俯视星系", "侧视星系"][presetView];
+      button.title = viewName;
+      button.setAttribute("aria-label", `当前：${viewName}，点击切换视角`);
     }
     else if (action === "in") zoom = Math.min(1.35, zoom + .12);
     else if (action === "out") zoom = Math.max(.8, zoom - .12);
-    else if (action === "reset") { zoom = 1; pointerPending = false; yaw = pitch = pointerX = pointerY = 0; presetView = 0; stage.dataset.cosmicView = "oblique"; controls.querySelector('[data-space-action="view"]').title = "倾斜视角";  }
+    else if (action === "reset") { zoom = 1; yaw = pitch = pointerX = pointerY = 0; presetView = 0; stage.dataset.cosmicView = "oblique"; const viewButton = controls.querySelector('[data-space-action="view"]'); viewButton.title = "倾斜视角"; viewButton.setAttribute("aria-label", "切换星系视角");  }
     else {
       paused = !paused;
       button.setAttribute("aria-label", paused ? "继续星空动效" : "暂停星空动效");
@@ -468,9 +417,9 @@ export function createSpaceScene(stage) {
   });
   stage.addEventListener("pointermove", event => {
     if (reduced.matches || paused) return;
-    inputX = event.clientX;
-    inputY = event.clientY;
-    pointerPending = true;
+    const box = stage.getBoundingClientRect();
+    pointerX = (event.clientX - box.x) / box.width * 2 - 1;
+    pointerY = (event.clientY - box.y) / box.height * 2 - 1;
     if (drag && drag.id === event.pointerId) {
       yaw = drag.yaw + (event.clientX - drag.x) * .006;
       pitch = THREE.MathUtils.clamp(drag.pitch + (event.clientY - drag.y) * .003, -.52, .72);
@@ -491,11 +440,7 @@ export function createSpaceScene(stage) {
   };
   stage.addEventListener("pointerup", finishDrag);
   stage.addEventListener("pointercancel", finishDrag);
-  stage.addEventListener("pointerleave", () => {
-    pointerPending = false;
-    pointerX = pointerY = 0;
-    request();
-  });
+  stage.addEventListener("pointerleave", () => { pointerX = pointerY = 0; request(); });
   stage.addEventListener("focusin", () => update());
   stage.addEventListener("pointerover", () => update());
   document.addEventListener("visibilitychange", request);
@@ -506,14 +451,13 @@ export function createSpaceScene(stage) {
   observer.observe(stage.querySelector(".gw-marks"), { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "data-node"] });
   canvas.addEventListener("webglcontextlost", event => {
     event.preventDefault(); disposed = true; stage.dataset.space = "fallback";
+    showFallbackNote(stage);
     for (const button of records.keys()) {
       button.style.removeProperty("translate"); button.style.removeProperty("opacity");
     }
     drawConnections?.();
     cosmos.dispose();farStars.geometry.dispose();farStars.material.dispose();
     for(const record of records.values())record.dispose?.();records.clear();motions.clear();
-    solidBatches.dispose();
-    geometryCache.dispose();
     artifactLighting.dispose();
     controls.remove(); cancelAnimationFrame(frame); viewport.disconnect(); observer.disconnect();
   });
