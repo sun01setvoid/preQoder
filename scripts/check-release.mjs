@@ -14,5 +14,5 @@ for(const page of ['index.html','artifact-lab.html','galaxy-lab.html']) {
 }
 const {artifactVersions}=await import('../galaxy-workbench-v4/artifact-versions.mjs');
 for(const [name,version] of Object.entries(artifactVersions))assert.equal(version,await digest(resolve(app,'assets/artifacts',name+'.png')),name);
-for(const file of ['README.md','package-lock.json','docs/usage.md','docs/THIRD_PARTY.md','galaxy-workbench-v4/vendor/three/LICENSE','galaxy-workbench-v4/vendor/pdfjs/LICENSE','galaxy-workbench-v4/assets/fonts/OFL.txt'])await readFile(resolve(root,file));
+for(const file of ['README.md','package-lock.json','docs/usage.md','docs/THIRD_PARTY.md','galaxy-workbench-v4/vendor/three/LICENSE','galaxy-workbench-v4/vendor/pdfjs/LICENSE','galaxy-workbench-v4/vendor/mediabunny/LICENSE.txt','galaxy-workbench-v4/assets/fonts/OFL.txt'])await readFile(resolve(root,file));
 console.log(JSON.stringify({status:'passed',versionedModules:modules.length,icons:Object.keys(artifactVersions).length,entryPages:3}));

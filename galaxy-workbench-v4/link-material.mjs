@@ -79,7 +79,7 @@ export function prepareLinkMaterial(input, defaults = {}) {
   const timed = ["subtitles","transcript","frames"].includes(source.evidence);
   const name = source.title.slice(0,timed ? 86 : 90) + (timed ? ".vtt" : "");
   if (!source.text.trim() || source.evidence === "unavailable") return {source, name, analysis:null, candidates:[]};
-  const parsed = inspectMaterial(source.text,name,{detectLinks:false});
+  const parsed = inspectMaterial(source.text,name,{detectLinks:false,videoEvidence:timed && Boolean(source.pictureNotice)});
   if (parsed.kind !== "text") return {source, name, analysis:null, candidates:[]};
   const analysis = {...parsed, input:parsed.text, title:source.title.slice(0,72), rows:parsed.rows.map(row =>
     row.role === "note" && !row.heading && spokenStep.test(row.text) ? {...row,role:"step"} : row)};

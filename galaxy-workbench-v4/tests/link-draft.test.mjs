@@ -77,3 +77,16 @@ test("a linked SKILL.md keeps its declared name and source body even with no num
   const asset=makeAssetFromDraft(result.candidates[0].draft,result.analysis,{id:"skill",name:"SKILL.md",url:source.url},"imports");
   assert.equal(asset.versions[0].name,"text-audit");
 });
+
+test("dense earlier frame OCR keeps late picture evidence and old video subtitles", () => {
+  const video = {...source,platform:"B 站",type:"video",evidence:"subtitles",text:
+    "WEBVTT\n\n00:01:34.000 --> 00:01:35.000\nOriginal closing subtitle."};
+  const sample = "参考来源及执行细节证据。".repeat(140);
+  const frames = Array.from({length:46},(_,i)=>({start:i + .2,text:sample + i,preview:"data:image/webp;base64,AAAA"}));
+  frames.push({start:96.25,text:"Prompt:\nOnly return the closing evidence.",preview:"data:image/webp;base64,AAAA"});
+  const {source:merged,pictures} = addVideoPictures(video,{sampled:frames.length,scanMode:"decoded",scanned:2300,frames});
+  const {analysis,candidates} = prepareLinkMaterial(merged);
+  assert.equal(pictures.length,47);
+  assert.equal(candidates[0].draft.body,"Only return the closing evidence.");
+  assert.ok(analysis.rows.some(row=>row.text==="Original closing subtitle."));
+});

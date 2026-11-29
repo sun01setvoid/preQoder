@@ -1,4 +1,6 @@
-import { validMaterialPreview } from "./material-storage.mjs";
+import { maxVideoPictures, validMaterialPreview } from "./material-storage.mjs";
+import { createKeyframePicker } from "./video-keyframes.mjs";
+import { scanDecodedFrames } from "./video-frame-scan.mjs";
 import { withTextRecognizer } from "./photo-text.mjs";
 
 const maxVideoBytes = 512 * 1024 * 1024;
@@ -98,6 +100,39 @@ function framePreview(context, frame) {
   throw new Error("无法生成视频画面预览。");
 }
 
+function ocrTimes(duration, changes, focusTime) {
+  const times = new Map();
+  const add = time => {
+    const position = frameMillisecond(time,duration);
+    if (!times.has(position) && times.size < maxVideoPictures) times.set(position,time);
+  };
+  if (focusTime !== undefined) add(focusTime);
+  changes.forEach(add);
+  const reference = videoSampleTimes(duration);
+  const anchors = changes.length ? Math.min(reference.length,5) : Math.min(reference.length,3);
+  for (let index = 0; index < anchors; index++) {
+    add(reference[anchors === 1 ? 0 : Math.round(index * (reference.length - 1) / (anchors - 1))]);
+  }
+  return [...times.values()];
+}
+
+async function scanBySeeking(video, duration, signal, progress) {
+  const canvas = document.createElement("canvas");
+  const ctx = canvas.getContext("2d",{alpha:false,willReadFrequently:true});
+  if (!ctx) throw new Error("当前浏览器无法读取视频画面。");
+  const count = Math.min(360,Math.max(2,Math.ceil(duration / .12)));
+  let picker;
+  for (let index = 0; index < count; index++) {
+    const time = duration * (index + .5) / count;
+    const at = await seekFrame(video,time,duration,signal);
+    drawFrame(ctx,video,video.videoWidth,video.videoHeight,192);
+    picker ??= createKeyframePicker(canvas.width,canvas.height,duration);
+    picker.observe(at,ctx.getImageData(0,0,canvas.width,canvas.height).data);
+    if (index % 8 === 0 || index === count - 1) progress?.(index + 1,count,"seek");
+  }
+  return {times:picker.finish(),scanned:count};
+}
+
 function frameTextKey(text) {
   // Keep new words, numbers and code punctuation even when most of the frame repeats.
   return text.normalize("NFKC")
@@ -123,7 +158,7 @@ export async function readVideoText(blob, { signal, progress, focusTime } = {}) 
     await waitForMedia(video, "loadedmetadata", signal, () => { video.src = url; });
     if (!video.videoWidth || !video.videoHeight) throw new Error("视频文件中没有可读取的画面。");
     const { duration } = video;
-    const times = videoSampleTimes(duration, focusTime);
+    videoSampleTimes(duration,focusTime);
     if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
       await waitForMedia(video, "loadeddata", signal);
     }
@@ -131,7 +166,14 @@ export async function readVideoText(blob, { signal, progress, focusTime } = {}) 
     const frameContext = frame.getContext("2d", { alpha: false });
     const previewContext = preview.getContext("2d", { alpha: false });
     if (!frameContext || !previewContext) throw new Error("当前浏览器无法截取视频画面。");
-    progress?.(0, times.length);
+    progress?.(0,duration,"scan");
+    const decoded = await scanDecodedFrames(blob,duration,{
+      signal,
+      progress:(elapsed,total)=>progress?.(elapsed,total,"scan"),
+    });
+    const discovery = decoded || await scanBySeeking(video,duration,signal,progress);
+    const times = ocrTimes(duration,discovery.times,focusTime);
+    progress?.(0,times.length,"ocr");
     return await withTextRecognizer(async recognize => {
       const frames = [];
       const recognized = new Set();
@@ -146,11 +188,11 @@ export async function readVideoText(blob, { signal, progress, focusTime } = {}) 
           recognized.add(key);
           starts.add(start);
         }
-        progress?.(index + 1, times.length);
+        progress?.(index + 1,times.length,"ocr");
       }
       signal?.throwIfAborted();
       frames.sort((left, right) => left.start - right.start);
-      return { duration, sampled: times.length, frames };
+      return {duration,sampled:times.length,scanned:discovery.scanned,scanMode:decoded ? "decoded" : "seek",frames};
     }, { signal, sparse: true });
   } finally {
     video.removeAttribute("src");

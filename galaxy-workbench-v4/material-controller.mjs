@@ -8,7 +8,7 @@ import { appendVersion, describeRevision, rememberEvent, versionOf } from "./wor
 export const emptyMaterial = target => ({
   input: "", name: "", analysis: null, draft: null, video: null, preview: "", sourceUrl: "", error: "", draftError: "",
   allRows: false, filter: "", page: 0, point: null, target, returnTask: "", returnStep: "", parent: null, reading: "", locked: false,
-  sourceInfo: null, linkPreview: null, pictures: [], pictureTime: "",
+  sourceInfo: null, linkPreview: null, pictures: [], pictureTime: "", pictureLine: null,
 });
 
 function supplementalSource(source) {
@@ -134,7 +134,7 @@ export function createMaterialActions(state, hooks) {
     material.error = "";
     material.draftError = "";
     try {
-      const next = inspectMaterial(material.input, material.name, {detectLinks});
+      const next = inspectMaterial(material.input,material.name,{detectLinks,videoEvidence:material.pictures.length > 0});
       material.analysis = { ...next, input: material.input };
       material.point = null;
       material.filter = "";
@@ -223,8 +223,11 @@ export function createMaterialActions(state, hooks) {
     const focusTime = material.pictureTime === "" ? undefined : Number(material.pictureTime);
     const scan = await readVideoText(blob, {
       signal:request.signal,focusTime,
-      progress(completed,total) {
-        if (current()) reportReading(material,"识别视频画面 · " + completed + "/" + total + " 帧");
+      progress(completed,total,stage) {
+        if (!current()) return;
+        const text = stage === "ocr" ? "识别候选画面 · " + completed + "/" + total :
+          "寻找画面变化 · " + Math.min(100,Math.round(completed / total * 100)) + "%";
+        reportReading(material,text);
       },
     });
     return {...scan,focusTime};
@@ -238,6 +241,7 @@ export function createMaterialActions(state, hooks) {
     material.sourceInfo = info;
     material.sourceUrl = url;
     material.pictures = pictures;
+    material.pictureLine = null;
     material.linkPreview = {
       candidates,active:candidates[0]?.id || "",
       raw:!candidates.length && text ? {name,text} : null,
@@ -250,7 +254,8 @@ export function createMaterialActions(state, hooks) {
       say("识别预览已就绪 · " + candidates.length + " 项待确认");
     } else {
       material.draft = null;
-      if (source.platform === "本机视频") Object.assign(material,{name,input:"",analysis:null,locked:false,preview:""});
+      if (analysis && pictures.length) Object.assign(material,{name,input:analysis.text,analysis,locked:true,preview:"",point:null});
+      else if (source.platform === "本机视频") Object.assign(material,{name,input:"",analysis:null,locked:false,preview:""});
       say("当前没有可提取的草稿，可补充正文、字幕或画面");
     }
   }
@@ -307,7 +312,7 @@ export function createMaterialActions(state, hooks) {
     const picked = preview?.candidates.find(candidate => candidate.id === id);
     if (!picked) return;
     preview.active = id;
-    Object.assign(material, {draft:picked.draft, draftError:"", allRows:false, page:0, filter:"", point:null});
+    Object.assign(material, {draft:picked.draft, draftError:"", allRows:false, page:0, filter:"", point:null, pictureLine:null});
     renderPanel();
   }
 
@@ -381,16 +386,20 @@ export function createMaterialActions(state, hooks) {
     if (!row) return;
     material.point = row.line;
     const proof = panel.querySelector("[data-cue-proof]");
-    proof.textContent = row.label + " · " + row.text;
-    proof.hidden = false;
+    if (proof) {
+      proof.textContent = row.label + " · " + row.text;
+      proof.hidden = false;
+    }
     const figure = panel.querySelector("[data-picture-proof]");
-    if (figure) {
-      const frame = pictureForRow(material.pictures,row);
-      figure.hidden = !frame;
-      const image = figure.querySelector("img");
-      if (frame) image.src = frame.preview;
-      else image.removeAttribute("src");
-      figure.querySelector("figcaption").textContent = frame ? row.label : "";
+    const frame = pictureForRow(material.pictures,row);
+    if (figure && frame) {
+      const rows = material.analysis.rows.filter(entry=>entry.channel === "picture" && entry.start === row.start);
+      material.pictureLine = rows[0].line;
+      figure.querySelector("img").src = frame.preview;
+      figure.querySelector("figcaption").textContent = row.label;
+      figure.querySelector("[data-picture-text]").textContent = rows.map(entry=>entry.text).join("\n");
+      const choice = panel.querySelector("#gw-picture-choice");
+      if (choice) choice.value = String(material.pictureLine);
     }
     panel.querySelectorAll(".gw-evidence-row").forEach(item => {
       item.toggleAttribute("data-active", item.querySelector("[data-evidence-line]")?.dataset.evidenceLine === value);

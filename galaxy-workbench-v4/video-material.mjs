@@ -1,7 +1,7 @@
-import { maxTextBytes } from "./library.mjs";
 import { validMaterialPreview } from "./material-storage.mjs";
 
 const encoder = new TextEncoder();
+export const maxVideoEvidenceBytes = 1024 * 1024;
 export const videoPictureCue = /^preqoder-picture-\d+$/;
 export const videoDescriptionNote = "NOTE preqoder-video-description";
 
@@ -26,7 +26,12 @@ export function addVideoPictures(source, scan) {
   const description = source.evidence === "description"
     ? source.text.trim().split(/\n[ \t]*\n+/).filter(Boolean).map(block=>videoDescriptionNote + "\n" + vttText(block))
     : [];
-  let available = maxTextBytes - 16 - description.reduce((total,block)=>total + encoder.encode(block).byteLength + 2,0);
+  const timed = ["subtitles","transcript"].includes(source.evidence);
+  const speech = timed ? source.text.trim().split(/\n\s*\n/).slice(1) : [];
+  // Keep the source subtitles and description before allocating space to new OCR text.
+  let available = maxVideoEvidenceBytes - 16 -
+    [...description,...speech].reduce((total,block)=>total + encoder.encode(block).byteLength + 2,0);
+  let clipped = false;
   for (const frame of scan.frames) {
     const text = surface(frame.text);
     if (!text) continue;
@@ -36,23 +41,19 @@ export function addVideoPictures(source, scan) {
       text,
     ].join("\n");
     const size = encoder.encode(cue).byteLength + 2;
-    if (size > available) break;
+    if (size > available) { clipped = true; continue; }
     available -= size;
     cues.push(cue);
     if (validMaterialPreview(frame.preview)) pictures.push({start:frame.start, preview:frame.preview});
   }
-  const pictureNotice = "抽查 " + scan.sampled + " 帧，" +
-    (cues.length ? "取得 " + cues.length + " 组画面文字。" : "没有可合并的画面文字。");
+  const pass = scan.scanMode === "decoded" ? "扫描 " + scan.scanned + " 帧" :
+    scan.scanMode === "seek" ? "兼容扫描 " + scan.scanned + " 个时间点" : "视频画面";
+  const pictureNotice = pass + " · OCR " + scan.sampled + " 个候选画面 · " +
+    (cues.length ? cues.length + " 组画面文字" : "未取得可预览的画面文字") +
+    (clipped ? " · 部分画面文字超出原文容量" : "");
   if (!cues.length) return {source:{...source,pictureNotice},pictures};
 
-  const timed = ["subtitles","transcript"].includes(source.evidence);
-  const speech = timed ? source.text.trim().split(/\n\s*\n/).slice(1) : [];
-  for (const cue of speech) {
-    const size = encoder.encode(cue).byteLength + 2;
-    if (size > available) break;
-    available -= size;
-    cues.push(cue);
-  }
+  cues.push(...speech);
   const stamp = cue => /\d{2}:\d{2}:\d{2}\.\d{3}(?= --> )/.exec(cue)?.[0] || "";
   cues.sort((left,right) => stamp(left).localeCompare(stamp(right)));
   return {

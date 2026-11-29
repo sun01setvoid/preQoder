@@ -1,6 +1,7 @@
 export const bytesPerMiB = 1024 * 1024;
 export const defaultMaterialLimitMiB = 16;
 export const maxMaterialLimitMiB = 32;
+export const maxVideoPictures = 48;
 const encoder = new TextEncoder();
 
 export function validMaterialLimit(value) {
@@ -12,7 +13,7 @@ export function validMaterialPreview(value) {
 }
 
 export function validVideoPictures(value) {
-  return Array.isArray(value) && value.length <= 18 &&
+  return Array.isArray(value) && value.length <= maxVideoPictures &&
     new Set(value.map(frame=>frame?.start)).size === value.length &&
     value.every(frame=>Number.isFinite(frame?.start) && frame.start >= 0 && frame.start <= 600 &&
       validMaterialPreview(frame.preview) && frame.preview.length <= 240 * 1024);

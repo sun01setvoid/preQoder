@@ -747,7 +747,9 @@ panel.addEventListener("change", event => {
     else if (input.dataset.file === "video-ocr") readVideoFile(file);
     return;
   }
-  if (input.hasAttribute("data-link-candidate")) {
+  if (input.id === "gw-picture-choice") {
+    showCue(input.value);
+  } else if (input.hasAttribute("data-link-candidate")) {
     toggleLinkDraft(input.dataset.linkCandidate, input.checked);
   } else if (input.hasAttribute("data-batch-index")) {
     const item = state.batch?.items.find(item => item.index === Number(input.dataset.batchIndex));

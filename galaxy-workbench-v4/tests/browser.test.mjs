@@ -395,6 +395,34 @@ test("仅有简介时，手动审阅保持原文且不会读取简介里的链�
 });
 
 
+test("自动找到只闪过几帧的提示词，并把识别文字和画面一起预览", { skip: baseline }, async t => {
+  const { page, errors } = await open(t);
+  await button(page,"素材提取").click();
+  assert.equal(await page.getByLabel("指定一个视频时间点（秒，可选）").isVisible(), false);
+  await page.locator('[data-file="video-ocr"]').setInputFiles(join(materialFixtures,"video-brief-prompt.webm"));
+  const gallery = page.getByRole("region",{name:"关键帧预览"});
+  await gallery.getByText(/Only return JSON/i).waitFor({timeout:65000});
+  const scan = page.getByRole("region",{name:"视频识别预览"});
+  assert.match(await scan.innerText(),/扫描 72 帧/,"样片必须通过连续解码检查全部 72 帧");
+  const still = gallery.getByRole("img",{name:"视频证据截图"});
+  await still.waitFor();
+  const flash = await still.getAttribute("src");
+  assert.match(flash,/^data:image\/(?:webp|png);base64,/);
+  assert.match((await gallery.locator("figcaption").textContent()).trim(),/^00:00:00\.(?:7|8)\d{2}/);
+  const time = gallery.getByLabel("切换关键帧");
+  const selectedFrame = await time.inputValue();
+  await time.selectOption({index:0});
+  await gallery.getByText(/^Workshop recording$/i).waitFor();
+  assert.ok((await still.getAttribute("src")) !== flash,"切到开场后应显示另一张截图");
+  await time.selectOption(selectedFrame);
+  await gallery.getByText(/Only return JSON/i).waitFor();
+  assert.equal(await still.getAttribute("src"),flash);
+  assert.match(await page.getByRole("textbox",{name:"草稿正文"}).inputValue(),/Only return JSON/i);
+  assert.match(await page.locator(".gw-origin").textContent(),/50 项/);
+  assert.deepEqual(errors,[]);
+});
+
+
 test("无声视频可从之后出现的画面提取 Prompt，确认后保留画面证据", { skip: baseline }, async t => {
   const { page, errors } = await open(t);
   await button(page,"素材提取").click();
@@ -428,7 +456,7 @@ test("无声视频可从之后出现的画面提取 Prompt，确认后保留画�
   await openingSlide.getByRole("button",{name:/00:00:00.*画面/}).click();
   const reusableFrame = await screenshot.getAttribute("src");
   assert.match(reusableFrame,/^data:image\/(?:webp|png);base64,/);
-  assert.notEqual(reusableFrame,confirmedFrame);
+  assert.ok(reusableFrame !== confirmedFrame,"打开画面证据要先定位保存的时间点，再切到开场");
   assert.deepEqual(errors,[]);
 });
 

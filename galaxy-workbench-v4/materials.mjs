@@ -1,5 +1,5 @@
 import { maxTextBytes, normalize, parseAssetFile, readLocalText } from "./library.mjs";
-import { videoDescriptionNote, videoPictureCue } from "./video-material.mjs";
+import { maxVideoEvidenceBytes, videoDescriptionNote, videoPictureCue } from "./video-material.mjs";
 
 const localExtension = /\.(?:md|txt|srt|vtt)$/i;
 const pdfExtension = /\.pdf$/i;
@@ -169,10 +169,13 @@ export function readEvidence(text, name = "") {
   return rows;
 }
 
-export function inspectMaterial(input, name = "", {detectLinks = true} = {}) {
+export function inspectMaterial(input, name = "", {detectLinks = true, videoEvidence = false} = {}) {
   const text = input.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
   if (!text.trim()) throw new Error("请加入可读文本、字幕或分享链接");
-  if (encoder.encode(text).length > maxTextBytes) throw new Error("文本超过 128 KiB，请选取与当前任务有关的片段");
+  const textLimit = videoEvidence ? maxVideoEvidenceBytes : maxTextBytes;
+  if (encoder.encode(text).length > textLimit) {
+    throw new Error(videoEvidence ? "视频原文超过 1 MiB，请选取片段。" : "文本超过 128 KiB，请选取与当前任务有关的片段");
+  }
   if (/(^%PDF|[\u0000-\u0008\u000e-\u001f])/.test(text)) throw new Error("请先将文件导出为可读文本");
   const links = detectLinks && !pdfExtension.test(name) && !imageExtension.test(name) ? shareLinks(text) : [];
   if (links.length) return { kind: "pending", links };
