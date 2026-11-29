@@ -3,18 +3,21 @@ import {readFile,realpath,stat} from 'node:fs/promises';
 import {dirname,extname,isAbsolute,relative,resolve,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {parseArgs} from 'node:util';
+import {createLinkPreviewHandler} from './link-api.mjs';
 const project=resolve(dirname(fileURLToPath(import.meta.url)),'..');
-const types={'.html':'text/html; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.gif':'image/gif','.ico':'image/x-icon','.ttf':'font/ttf','.woff':'font/woff','.woff2':'font/woff2','.json':'application/json','.wasm':'application/wasm','.gz':'application/gzip','.bcmap':'application/octet-stream','.pfb':'application/octet-stream','.pdf':'application/pdf','.txt':'text/plain; charset=utf-8','.md':'text/plain; charset=utf-8','.webm':'video/webm','.srt':'text/plain; charset=utf-8','.vtt':'text/vtt; charset=utf-8'};
+const types={'.html':'text/html; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.gif':'image/gif','.ico':'image/x-icon','.ttf':'font/ttf','.woff':'font/woff','.woff2':'font/woff2','.json':'application/json','.wasm':'application/wasm','.gz':'application/gzip','.tar':'application/x-tar','.bcmap':'application/octet-stream','.pfb':'application/octet-stream','.pdf':'application/pdf','.txt':'text/plain; charset=utf-8','.md':'text/plain; charset=utf-8','.webm':'video/webm','.srt':'text/plain; charset=utf-8','.vtt':'text/vtt; charset=utf-8'};
 function outside(base,target){const path=relative(base,target);return path==='..'||path.startsWith('..'+sep)||isAbsolute(path);}
-export async function createWorkbenchServer({root=resolve(project,'galaxy-workbench-v4')}={}) {
+export async function createWorkbenchServer({root=resolve(project,'galaxy-workbench-v4'),readLink}={}) {
  const base=await realpath(root);
+ const previewLink=createLinkPreviewHandler(readLink);
  return createServer(async(req,res)=>{
    res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');
    let url;
    try{url=new URL(req.url,'http://127.0.0.1');}catch{res.writeHead(400).end();return;}
    // Versioned assets (?v=<content hash>) are immutable; everything else
-   // (HTML, unversioned) still revalidates on every load.
+   // (HTML, unversioned, API) still revalidates on every load.
    res.setHeader('Cache-Control',url.searchParams.has('v')?'public, max-age=31536000, immutable':'no-cache');
+   if ((req.url || '').split('?')[0] === '/api/link-preview') { await previewLink(req,res); return; }
    if(!['GET','HEAD'].includes(req.method)){res.writeHead(405,{'Allow':'GET, HEAD'}).end();return;}
    let path;
    try{path=decodeURIComponent(url.pathname);}catch{res.writeHead(400).end();return;}
