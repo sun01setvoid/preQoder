@@ -1033,10 +1033,14 @@ test('默认目录色签可预览和保存，明确选择的天文造型刷新�
   await page.getByLabel('星区颜色 冰青',{exact:true}).check();
   assert.match(await page.locator('.gw-class-default-symbol img').getAttribute('src'),/folder-90e9ed\.png/);
   await button(page,'保存更改').click();
-  assert.match(await page.locator('.gw-class-heading img').getAttribute('src'),/folder-90e9ed\.png/);
+  const savedColor=page.locator('.gw-class-heading img[src*="folder-90e9ed.png"]');
+  await savedColor.waitFor();
+  assert.match(await savedColor.getAttribute('src'),/folder-90e9ed\.png/);
   await button(page,'编辑分类').click();await page.getByText('其他造型',{exact:true}).click();
   await page.locator('[name="classification-symbol"][value="orion"]').check();
-  await button(page,'保存更改').click();await page.reload();
+  await button(page,'保存更改').click();
+  await page.locator('.gw-class-heading [data-symbol="orion"]').waitFor();
+  await page.reload();
   await page.getByRole('heading',{name:'我的技能库',exact:true}).waitFor();
   const restored=page.locator('.gw-panel [data-action="browse-node"][data-value="software"]');
   assert.equal(await restored.locator('[data-symbol="orion"]').count(),1);
