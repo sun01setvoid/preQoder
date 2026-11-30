@@ -124,15 +124,6 @@ function createSolidBatches(scene) {
   };
 }
 
-function showFallbackNote(stage) {
-  if (stage.querySelector(".gw-space-note")) return;
-  const note = document.createElement("p");
-  note.className = "gw-space-note";
-  note.setAttribute("role", "status");
-  note.textContent = "当前设备不支持 3D，已切换为平面星图";
-  stage.append(note);
-}
-
 export function createSpaceScene(stage) {
   const workbench = stage.closest("#galaxy-workbench");
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -144,7 +135,6 @@ export function createSpaceScene(stage) {
     renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "low-power" });
   } catch {
     stage.dataset.space = "fallback";
-    showFallbackNote(stage);
     return { update() {} };
   }
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
@@ -466,11 +456,11 @@ export function createSpaceScene(stage) {
       stage.dataset.cosmicView = ["oblique", "face-on", "edge-on"][presetView];
       const viewName = ["倾斜视角", "俯视星系", "侧视星系"][presetView];
       button.title = viewName;
-      button.setAttribute("aria-label", `当前：${viewName}，点击切换视角`);
+      button.setAttribute("aria-description", `当前为${viewName}`);
     }
     else if (action === "in") zoom = Math.min(1.35, zoom + .12);
     else if (action === "out") zoom = Math.max(.8, zoom - .12);
-    else if (action === "reset") { zoom = 1; pointerPending = false; yaw = pitch = pointerX = pointerY = 0; presetView = 0; stage.dataset.cosmicView = "oblique"; const viewButton = controls.querySelector('[data-space-action="view"]'); viewButton.title = "倾斜视角"; viewButton.setAttribute("aria-label", "切换星系视角");  }
+    else if (action === "reset") { zoom = 1; pointerPending = false; yaw = pitch = pointerX = pointerY = 0; presetView = 0; stage.dataset.cosmicView = "oblique"; const viewButton = controls.querySelector('[data-space-action="view"]'); viewButton.title = "倾斜视角"; viewButton.setAttribute("aria-description", "当前为倾斜视角");  }
     else {
       paused = !paused;
       button.setAttribute("aria-label", paused ? "继续星空动效" : "暂停星空动效");
@@ -520,7 +510,6 @@ export function createSpaceScene(stage) {
   observer.observe(stage.querySelector(".gw-marks"), { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "data-node"] });
   canvas.addEventListener("webglcontextlost", event => {
     event.preventDefault(); disposed = true; stage.dataset.space = "fallback";
-    showFallbackNote(stage);
     for (const button of records.keys()) {
       button.style.removeProperty("translate"); button.style.removeProperty("opacity");
     }

@@ -19,7 +19,7 @@ import { createWorkbenchView } from "./workbench-view.mjs";
 const root = document.getElementById("galaxy-workbench");
 mountIcons(root);
 // Mac 上快捷键实际是 Command 键，提示不要写 Ctrl。
-if (/Mac|iPhone|iPad/.test(navigator.platform)) {
+if (/mac|iphone|ipad/i.test(navigator.userAgentData?.platform || navigator.platform)) {
   const shortcut = root.querySelector(".gw-search kbd");
   if (shortcut) shortcut.textContent = "⌘K";
 }
@@ -144,6 +144,12 @@ function back() {
   }
   if (state.mode !== "browse") {
     activate("browse");
+    return;
+  }
+  if (state.favoritesOnly) {
+    state.favoritesOnly = false;
+    state.limit = 10;
+    render();
     return;
   }
   const previous = state.previous.pop();
@@ -407,7 +413,13 @@ const handlers = {
   "open-directory": () => activate("directory"),
   "more-directory": () => { state.directory.limit += 12; renderPanel(); },
   "accept-directory": acceptImport,
-  "open-favorites": () => { state.favoritesOnly = true; activate("browse"); },
+  "open-favorites": () => {
+    if (state.mode === "browse" && state.favoritesOnly) { back(); return; }
+    state.query = "";
+    state.limit = 10;
+    state.favoritesOnly = true;
+    activate("browse");
+  },
   "favorite": id => commit(workspace => {
     if (workspace.favorites.includes(id)) workspace.favorites = workspace.favorites.filter(item => item !== id);
     else workspace.favorites.push(id);
@@ -525,6 +537,12 @@ const handlers = {
   "save-material-limit": saveLimit,
   "remove-video": () => { clearVideo(); renderPanel(); },
   "show-evidence": showCue,
+  "show-picture-table": value => {
+    showCue(value);
+    const evidence = panel.querySelector("[data-picture-text]");
+    evidence?.focus({ preventScroll: true });
+    evidence?.scrollIntoView({ block: "nearest" });
+  },
   "focus-evidence": focusEvidence,
   "toggle-full-evidence": () => {
     state.material.allRows = !state.material.allRows;
@@ -614,10 +632,8 @@ query.addEventListener("input", () => {
   // Debounced so screen readers hear one count per pause, not per keystroke.
   window.clearTimeout(searchAnnounceTimer);
   searchAnnounceTimer = window.setTimeout(() => {
-    const text = state.query.trim();
-    if (!text) { query.removeAttribute("aria-expanded"); return; }
+    if (state.mode !== "browse" || !state.query.trim()) return;
     const shown = panel.querySelectorAll("[data-search-results] button").length;
-    query.setAttribute("aria-expanded", String(shown > 0));
     say(shown ? `已显示 ${shown} 项匹配` : "没有找到匹配的资产");
   }, 400);
 });

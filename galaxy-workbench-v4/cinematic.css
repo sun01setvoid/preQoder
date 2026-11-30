@@ -5,10 +5,31 @@ body { padding: 0; background: #020306; }
 #galaxy-workbench h1 { font-size: 24px; letter-spacing: .18em; color: #f2eee7; }
 #galaxy-workbench .gw-brand p { color: #c3c0b8; font-size: 10px; letter-spacing: .21em; }
 #galaxy-workbench .gw-logomark { color: #ded6c3; }
-#galaxy-workbench .gw-nav { gap: 17px; }
-#galaxy-workbench .gw-nav button { color: #c9c7c2; border-radius: 0; padding-inline: 3px; }
-#galaxy-workbench .gw-nav button[aria-pressed="true"] { background: none; color: #fff8e9; box-shadow: 0 1px #d8c8aa; }
+#galaxy-workbench .gw-nav { gap: 5px; padding: 3px; border: 1px solid #aa936341; border-radius: 8px; background: #0c1219; }
+#galaxy-workbench .gw-header :is(.gw-nav button, .gw-quick button, .gw-change) {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 41px; white-space: nowrap;
+}
+#galaxy-workbench .gw-nav button { padding: 6px 10px; border: 1px solid transparent; border-radius: 5px; color: #d3ccbd; }
+#galaxy-workbench .gw-nav button:hover { background: #201c17; color: #fff1db; }
+#galaxy-workbench .gw-nav button[aria-pressed="true"] {
+  border-color: #a58c5b; background: linear-gradient(165deg,#3b3022,#201c17 68%); color: #fff2d9;
+  box-shadow: inset 0 1px #e9d39a38;
+}
+#galaxy-workbench .gw-header :is(.gw-nav,.gw-quick,.gw-change) .gw-command-icon {
+  margin: 0; width: 24px; height: 24px; opacity: 1;
+}
+#galaxy-workbench .gw-header .gw-nav .gw-command-icon img { margin: 0; width: 100%; height: 100%; }
+#galaxy-workbench .gw-quick { gap: 2px; padding-inline-start: 9px; border-inline-start: 1px solid #aa93633b; }
+#galaxy-workbench .gw-quick button, #galaxy-workbench .gw-change { padding: 6px 9px; border-radius: 5px; }
+#galaxy-workbench .gw-quick button:hover, #galaxy-workbench .gw-quick button[aria-pressed="true"] { background: #211d17; color: #fff2da; }
+#galaxy-workbench .gw-change .gw-command-icon { width: 20px; height: 20px; }
+@media (prefers-reduced-motion: no-preference) {
+  #galaxy-workbench .gw-nav .gw-command-icon img { transition: transform 160ms cubic-bezier(.16,1,.3,1); }
+  #galaxy-workbench .gw-nav button:active .gw-command-icon img { transform: scale(.91); }
+}
 #galaxy-workbench .gw-search { position: absolute; z-index: 7; top: 100px; left: 32px; margin: 0; width: min(420px, calc(100% - 448px)); min-height: 44px; border-color: #aaa99c42; border-radius: 5px; background: #080b12b5; box-shadow: 0 12px 35px #0004; backdrop-filter: blur(12px); }
+#galaxy-workbench .gw-search .gw-search-icon { width: 25px; height: 25px; }
+#galaxy-workbench .gw-search:focus-within { border-color: #d7ba7d; }
 #galaxy-workbench .gw-board { display: block; position: relative; border: 0; }
 #galaxy-workbench .gw-map { border: 0; border-radius: 0; box-shadow: none; background: #020306; }
 #galaxy-workbench .gw-stage { height: calc(100dvh - 84px); min-height: 590px; background: #020306; }
@@ -24,8 +45,8 @@ body { padding: 0; background: #020306; }
 #galaxy-workbench .gw-edge { stroke: #e5dfd0; stroke-opacity: .17; stroke-width: .7; }
 #galaxy-workbench .gw-edge-route { stroke: #e4cf9f; stroke-width: 1.2; stroke-opacity: .75; }
 #galaxy-workbench .gw-edge-source { stroke: #e3c184; stroke-width: 1; stroke-opacity: .65; }
-#galaxy-workbench .gw-panel { position: absolute; z-index: 6; top: 18px; right: 24px; width: 348px; max-height: calc(100dvh - 150px); padding: 23px 22px; border: 1px solid #c9c3b926; border-radius: 8px; background: linear-gradient(150deg,#0d121ce8,#080c14e0); backdrop-filter: blur(20px); box-shadow: 0 24px 70px #0008; scrollbar-color: #716e63 #080c14; }
-#galaxy-workbench .gw-panel h2 { font-size: 24px; font-weight: 500; line-height: 1.45; color: #f3eee2; }
+#galaxy-workbench .gw-panel { position: absolute; z-index: 6; top: 18px; right: 24px; width: 348px; max-height: calc(100dvh - 150px); padding: 23px 22px; border: 1px solid #c9c3b926; border-radius: 8px; background: linear-gradient(155deg,#162034f5,#0a111bec 54%); backdrop-filter: blur(12px); box-shadow: 0 21px 48px #0007; scrollbar-color: #716e63 #080c14; }
+#galaxy-workbench .gw-panel h2 { font-size: 24px; font-weight: 500; line-height: 1.45; color: #f3eee2; inline-size: fit-content; max-inline-size: 100%; }
 #galaxy-workbench .gw-panel > .gw-muted { color: #c8c5bb; margin-bottom: 14px; }
 #galaxy-workbench .gw-list > li > button { padding-block: 14px; border-bottom-color: #c2b99b26; }
 #galaxy-workbench .gw-list .gw-item-icon { color: #ded2b8; }
@@ -34,6 +55,10 @@ body { padding: 0; background: #020306; }
 #galaxy-workbench .gw-primary:hover { background: #f1e4cd; }
 #galaxy-workbench .gw-quiet, #galaxy-workbench .gw-secondary { color: #cbc8c0; border-radius: 5px; }
 #galaxy-workbench .gw-input { border-color: #a49c8a44; border-radius: 5px; background: #070a10b0; }
+#galaxy-workbench .gw-input::placeholder { color: #a6a8ad; opacity: 1; }
+#galaxy-workbench .gw-picture-table thead th { position: sticky; top: 0; background: #182334; }
+#galaxy-workbench .gw-source-files .gw-input { min-width: 0; }
+
 #galaxy-workbench .gw-step { background: #ffffff07; border-color: #b1a88d38; border-radius: 6px; }
 #galaxy-workbench .gw-step-gap { background: #c59f6610; border-color: #b9a27d77; }
 #galaxy-workbench .gw-draft-footer { background: #0a0f18; }
@@ -47,7 +72,9 @@ body { padding: 0; background: #020306; }
 @media (max-width: 900px) {
   #galaxy-workbench .gw-header { height: auto; padding: 15px 17px 12px; flex-wrap: wrap; gap: 10px; background: #05080e; }
   #galaxy-workbench h1 { font-size: 22px; }
-  #galaxy-workbench .gw-nav { order: 3; width: 100%; gap: 20px; }
+  #galaxy-workbench .gw-nav { order: 3; width: 100%; gap: 3px; justify-content: space-between; }
+  #galaxy-workbench .gw-nav button { flex: 1 1 auto; }
+  #galaxy-workbench .gw-quick { padding-inline-start: 4px; }
   #galaxy-workbench .gw-search { position: relative; inset: auto; width: auto; margin: 0 17px 12px; }
   #galaxy-workbench .gw-board { display: grid; grid-template-columns: minmax(0,1fr); grid-template-areas: "map" "panel"; gap: 12px; }
   #galaxy-workbench:is([data-searching="true"],[data-current="route"],[data-current="source"],[data-current="activity"],[data-current="directory"],[data-current="shelf"]) .gw-board { grid-template-areas: "panel" "map"; }
@@ -64,9 +91,36 @@ body { padding: 0; background: #020306; }
   #galaxy-workbench .gw-node { width: clamp(81px,23%,130px); }
   #galaxy-workbench .gw-node-label { font-size: 12px; }
 }
+@media (max-width: 485px) {
+  #galaxy-workbench .gw-header {
+    display: grid; grid-template-columns: minmax(0,1fr) auto auto auto;
+    grid-template-areas: "brand tools immerse history" "nav nav nav nav"; gap: 7px 3px;
+  }
+  #galaxy-workbench .gw-brand { grid-area: brand; margin: 0; min-width: 0; }
+  #galaxy-workbench .gw-quick { grid-area: tools; }
+  #galaxy-workbench .gw-presentation { grid-area: immerse; }
+  #galaxy-workbench .gw-change { grid-area: history; }
+  #galaxy-workbench .gw-nav { grid-area: nav; width: auto; }
+  #galaxy-workbench .gw-header .gw-utility-label { display: none; }
+  #galaxy-workbench .gw-header :is(.gw-quick button, .gw-change, .gw-presentation) {
+    min-width: 40px; min-height: 40px; padding: 5px; border: 1px solid #a58c5b55; border-radius: 5px;
+    background: #14171b;
+  }
+  #galaxy-workbench .gw-header :is(.gw-quick button, .gw-change, .gw-presentation)[aria-pressed="true"] { border-color: #a58c5b; background: #28221b; }
+  #galaxy-workbench .gw-quick { border: 0; padding: 0; gap: 0; }
+  #galaxy-workbench .gw-nav button { padding-inline: 6px; }
+}
 @media (max-width: 360px) {
   #galaxy-workbench .gw-panel { margin-inline: 6px; padding-inline: 12px; }
+  #galaxy-workbench .gw-route-actions { column-gap: 5px; }
+  #galaxy-workbench .gw-route-actions button { padding-inline: 7px; }
   #galaxy-workbench .gw-header { padding-inline: 12px; }
+  #galaxy-workbench h1 { font-size: 20px; letter-spacing: .12em; }
+  #galaxy-workbench .gw-brand { gap: 7px; }
+  #galaxy-workbench .gw-logomark { width: 26px; height: 26px; }
+  #galaxy-workbench .gw-header .gw-nav .gw-command-icon { width: 21px; height: 21px; }
+  #galaxy-workbench .gw-nav button { padding-inline: 4px; }
+
   #galaxy-workbench .gw-search { margin-inline: 12px; }
   #galaxy-workbench .gw-stage { height: 385px; }
 }

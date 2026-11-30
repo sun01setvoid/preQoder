@@ -24,8 +24,6 @@
 #galaxy-workbench .gw-stage[data-space="ready"] .gw-node-marker .gw-icon { opacity: 0; }
 #galaxy-workbench .gw-stage:not([data-space="ready"]) .gw-node-label .gw-glyph { display: none; }
 #galaxy-workbench .gw-stage[data-space="ready"] :is(.gw-node-label,.gw-node-count) { opacity: 0; }
-/* Focused / hovered nodes always show their name, even in 3D mode. */
-#galaxy-workbench .gw-stage[data-space="ready"] .gw-node:is(:hover, :focus-visible, .is-focus) :is(.gw-node-label, .gw-node-count) { opacity: 1; }
 #galaxy-workbench .gw-stage[data-space="fallback"] :is(.gw-node-label,.gw-node-count) { opacity: 1 !important; }
 #galaxy-workbench .gw-node:not(.is-focus) .gw-node-label .gw-glyph { opacity: .8; }
 #galaxy-workbench .gw-node-satellite { width: 11px; height: 11px; top: 1px; }

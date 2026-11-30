@@ -4,6 +4,7 @@ import {dirname,extname,isAbsolute,relative,resolve,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {parseArgs} from 'node:util';
 import {createLinkPreviewHandler} from './link-api.mjs';
+import {hashContent} from './content-digest.mjs';
 const project=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 const types={'.html':'text/html; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.gif':'image/gif','.ico':'image/x-icon','.ttf':'font/ttf','.woff':'font/woff','.woff2':'font/woff2','.json':'application/json','.wasm':'application/wasm','.gz':'application/gzip','.tar':'application/x-tar','.bcmap':'application/octet-stream','.pfb':'application/octet-stream','.pdf':'application/pdf','.txt':'text/plain; charset=utf-8','.md':'text/plain; charset=utf-8','.webm':'video/webm','.srt':'text/plain; charset=utf-8','.vtt':'text/vtt; charset=utf-8'};
 function outside(base,target){const path=relative(base,target);return path==='..'||path.startsWith('..'+sep)||isAbsolute(path);}
@@ -14,9 +15,7 @@ export async function createWorkbenchServer({root=resolve(project,'galaxy-workbe
    res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');
    let url;
    try{url=new URL(req.url,'http://127.0.0.1');}catch{res.writeHead(400).end();return;}
-   // Versioned assets (?v=<content hash>) are immutable; everything else
-   // (HTML, unversioned, API) still revalidates on every load.
-   res.setHeader('Cache-Control',url.searchParams.has('v')?'public, max-age=31536000, immutable':'no-cache');
+   res.setHeader('Cache-Control','no-cache');
    if ((req.url || '').split('?')[0] === '/api/link-preview') { await previewLink(req,res); return; }
    if(!['GET','HEAD'].includes(req.method)){res.writeHead(405,{'Allow':'GET, HEAD'}).end();return;}
    let path;
@@ -28,9 +27,16 @@ export async function createWorkbenchServer({root=resolve(project,'galaxy-workbe
      const target=await realpath(requested);
      if(outside(base,target)){res.writeHead(403).end();return;}
      const info=await stat(target);if(!info.isFile()){res.writeHead(403).end();return;}
-     const type=types[extname(target).toLowerCase()];if(!type){res.writeHead(403).end();return;}
-     res.writeHead(200,{'Content-Type':type,'Content-Length':info.size});
-     if(req.method==='HEAD')res.end();else res.end(await readFile(target));
+     const extension=extname(target).toLowerCase();
+     const type=types[extension];if(!type){res.writeHead(403).end();return;}
+     const stamp=url.searchParams.get('v');
+     const versioned=extension!=='.html' && /^[a-f0-9]{12}$/.test(stamp || '');
+     const body=versioned || req.method==='GET' ? await readFile(target) : null;
+     if(versioned && hashContent(body,target)===stamp) {
+       res.setHeader('Cache-Control','public, max-age=31536000, immutable');
+     }
+     res.writeHead(200,{'Content-Type':type,'Content-Length':body?.length ?? info.size});
+     res.end(req.method==='HEAD' ? undefined : body);
    } catch(error) { if(!res.headersSent)res.writeHead(error.code==='ENOENT'||error.code==='ENOTDIR'?404:500);res.end(); }
  });
 }

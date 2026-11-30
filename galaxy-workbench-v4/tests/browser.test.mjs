@@ -718,7 +718,7 @@ test("恢复有效备份会带回路线及其原文，错误备份不写入工�
 });
 
 test("窄屏可用键盘直达搜索结果，减少动效时缺项仍有提示", { skip: baseline }, async t => {
-  const { page, errors } = await open(t, { viewport: { width: 360, height: 640 } });
+  const { page, errors } = await open(t, { viewport: { width: 360, height: 640 }, isMobile: true, hasTouch: true });
   const search = page.locator("#gw-query");
   await search.fill("论文 综述");
   await search.press("ArrowDown");
@@ -733,6 +733,11 @@ test("窄屏可用键盘直达搜索结果，减少动效时缺项仍有提示",
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
   await snapshot(page, "v4-320-route");
   await page.setViewportSize({ width: 320, height: 640 });
+  for (const label of ["收藏夹", "导入", "沉浸星图", "变更"]) {
+    const bounds = await button(page, label).boundingBox();
+    assert.ok(bounds.width >= 40 && bounds.height >= 40, label + " 的点击区至少为 40 × 40");
+  }
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
   const gapAction = await button(page, "从素材补齐").boundingBox();
   assert.ok(gapAction.y + gapAction.height <= 640, "补齐入口在短屏首屏完整可见");
   await snapshot(page, "v4-320x640-route");
@@ -1070,14 +1075,14 @@ test('分类目录恢复失败和变更页失效撤销都有可见的纠正原�
 test('默认目录色签可预览和保存，明确选择的天文造型刷新后保留', {skip:baseline},async t=>{
   const {page,errors}=await open(t);
   const row=page.locator('.gw-panel [data-action="browse-node"][data-value="software"]');
-  assert.match(await row.locator('img').getAttribute('src'),/folder-a8b6ff\.png\?v=[a-f0-9]{12}$/);
+  assert.match(await row.locator('img').getAttribute('src'),/folder-a8b6ff-icon\.png\?v=[a-f0-9]{12}$/);
   await row.click();await button(page,'整理分类').click();await button(page,'编辑分类').click();
   await page.getByLabel('星区颜色 冰青',{exact:true}).check();
-  assert.match(await page.locator('.gw-class-default-symbol img').getAttribute('src'),/folder-90e9ed\.png/);
+  assert.match(await page.locator('.gw-class-default-symbol img').getAttribute('src'),/folder-90e9ed-icon\.png/);
   await button(page,'保存更改').click();
-  const savedColor=page.locator('.gw-class-heading img[src*="folder-90e9ed.png"]');
+  const savedColor=page.locator('.gw-class-heading img[src*="folder-90e9ed-icon.png"]');
   await savedColor.waitFor();
-  assert.match(await savedColor.getAttribute('src'),/folder-90e9ed\.png/);
+  assert.match(await savedColor.getAttribute('src'),/folder-90e9ed-icon\.png/);
   await button(page,'编辑分类').click();await page.getByText('其他造型',{exact:true}).click();
   await page.locator('[name="classification-symbol"][value="orion"]').check();
   await button(page,'保存更改').click();
@@ -1292,4 +1297,41 @@ test('沉浸入口可以滚动阅读图鉴，从展览直接进入任务路线',
   assert.equal(await page.locator('.gw-panel').isVisible(), true);
   await page.locator('#gw-task').waitFor();
   assert.deepEqual(errors, []);
+});
+
+
+test("天文器具按钮使用本地图标，素材页可直达收藏并以实际位置在星图上导航", {skip:baseline}, async t => {
+  const {page,errors} = await open(t);
+  const navIcons = new Map([
+    ["map","galaxy-ring"],["route","compass-route"],["extract","lens-extract"],
+    ["search","spyglass-search"],["bookmark","bookmark-star"],["import","reliquary-import"],["history","hourglass-history"],
+  ]);
+  for (const [role,name] of navIcons) {
+    const icon = page.locator(`.gw-header [data-icon="${role}"] img, .gw-search [data-icon="${role}"] img`);
+    assert.ok((await icon.getAttribute("src")).includes(name + "-icon.png"));
+    assert.equal(await icon.evaluate(image => image.decode().then(() => image.naturalWidth)),112);
+  }
+  await button(page,"变更").click();
+  const backup = page.locator('.gw-panel [data-action="backup-workspace"] img');
+  assert.ok((await backup.getAttribute("src")).includes("vault-export-icon.png"));
+  await button(page,"素材提取").click();
+  await button(page,"收藏夹").click();
+  await page.getByRole("heading",{name:"已收藏",exact:true}).waitFor();
+  assert.equal(await button(page,"收藏夹").getAttribute("aria-pressed"),"true");
+  await button(page,"收藏夹").click();
+  await page.getByRole("heading",{name:"我的技能库",exact:true}).waitFor({timeout:3000});
+  assert.equal(await button(page,"收藏夹").getAttribute("aria-pressed"),"false");
+
+  const nodes = page.locator(".gw-marks .gw-node:not(.is-leaving)");
+  const points = await nodes.evaluateAll(buttons => buttons.map(button => {
+    const r=button.querySelector(".gw-node-marker").getBoundingClientRect();
+    return {id:button.dataset.node,x:r.left+r.width/2,y:r.top+r.height/2};
+  }));
+  const start=points.reduce((left,point)=>point.x<left.x?point:left);
+  const target=points.filter(point=>point.x>start.x)
+    .sort((a,b)=>a.x+2*Math.abs(a.y-start.y)-b.x-2*Math.abs(b.y-start.y))[0];
+  await page.locator(`.gw-marks .gw-node[data-node="${start.id}"]`).focus();
+  await page.keyboard.press("ArrowRight");
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.node),target.id);
+  assert.deepEqual(errors,[]);
 });

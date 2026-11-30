@@ -89,16 +89,17 @@ export function createStellarField(positions,colors,sizes,alphas,resolution,opti
       varying vec3 tint;varying vec3 transmission;varying float opacity;varying float stellarSize;
       void main(){tint=color;vec4 p=modelViewMatrix*vec4(position,1.0);
         gl_Position=projectionMatrix*p;
-        // Dust is a smooth low-frequency field, so one transmission sample
-        // per star (vertex) is visually identical to per-fragment sampling
-        // and removes up to 12 3D-texture fetches from every fragment.
-        transmission=foregroundTransmission(position);
         float projectedSize=size*resolution/-p.z;
         float angularSize=projectedSize*length(modelMatrix[0].xyz);
         stellarSize=clamp(angularSize,1.0,14.0);gl_PointSize=stellarSize;
         float referenceCoverage=min(1.0,projectedSize*projectedSize);
         float scaledCoverage=min(1.0,angularSize*angularSize);
-        opacity=alpha*max(.65,referenceCoverage)*scaledCoverage/max(.00001,referenceCoverage);}`,
+        opacity=alpha*max(.65,referenceCoverage)*scaledCoverage/max(.00001,referenceCoverage);
+        // All fragments of one GL_POINT share a single position. Skip the
+        // ray for points behind the camera or below the discard threshold
+        // even at peak light (1.06 * .0014 < .0015).
+        transmission=vec3(1.0);
+        if(p.z<0.0 && opacity>=.0014)transmission=foregroundTransmission(position);}`,
     fragmentShader:`
       varying vec3 tint;varying vec3 transmission;varying float opacity;varying float stellarSize;
       void main(){

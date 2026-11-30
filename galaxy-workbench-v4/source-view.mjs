@@ -49,20 +49,22 @@ export function renderReferences(state, references, scope, stepId = "") {
 function sourceInput(state) {
   const material = state.material;
   return `<div class="gw-panel-content">
-    <div class="gw-actions">${action("载入示例字幕", "sample-material")}${action("资料箱", "open-shelf")}</div>
     ${material.parent ? `<p class="gw-notice">补充原文 · ${esc(material.parent.name)} ${sourceLink(material.parent.url)}
       ${action("读取原链接", "read-link", material.parent.url, "gw-secondary", Boolean(material.reading))}</p>` :
       sourceLink(material.sourceUrl)}
-    <label class="gw-field">选取文本、字幕、PDF 或图片<input class="gw-input" data-file="material" type="file" accept="${materialExtensions}"></label>
-    <label class="gw-field">选取视频识别画面<input class="gw-input" data-file="video-ocr" type="file" accept="video/*,.mp4,.webm,.mov,.m4v,.ogv"></label>
-    <details data-keep="picture-time"><summary>指定时间补查</summary>
-      <label class="gw-field">指定一个视频时间点（秒，可选）<input class="gw-input" type="number" id="gw-picture-time" min="0" max="600" step="0.001" inputmode="decimal" value="${esc(material.pictureTime)}" placeholder="例如 12.5"></label>
-    </details>
-    <label class="gw-field">${material.name ? esc(material.name) : "材料文本或链接"}<textarea class="gw-input" id="gw-material" rows="5" maxlength="131072" spellcheck="false" placeholder="粘贴普通网页、抖音或 B 站分享链接，也可以粘贴正文或字幕"${material.locked ? " readonly" : ""}>${esc(material.input)}</textarea></label>
+    <label class="gw-field">${material.name ? esc(material.name) : "材料文本或链接"}<textarea class="gw-input" id="gw-material" rows="5" maxlength="131072" spellcheck="false" placeholder="粘贴网页、B 站或抖音链接，也可以粘贴正文或字幕"${material.locked ? " readonly" : ""}>${esc(material.input)}</textarea></label>
     ${material.reading ? `<p class="gw-muted" data-material-reading role="status">${esc(material.reading)}</p>` : ""}
     <div class="gw-actions">${action("提取草稿", "extract-material", "", "gw-primary", Boolean(material.reading))}
       ${material.reading ? action("取消读取", "cancel-link-reading", "", "gw-quiet") : ""}
       ${material.locked ? action(material.linkPreview ? "读取另一个链接或素材" : "清空并粘贴文本", "reset-material", "", "gw-quiet") : ""}</div>
+    <div class="gw-source-files">
+      <label class="gw-field">选取文本、字幕、PDF 或图片<input class="gw-input" data-file="material" type="file" accept="${materialExtensions}"></label>
+      <label class="gw-field">选取视频识别画面<input class="gw-input" data-file="video-ocr" type="file" accept="video/*,.mp4,.webm,.mov,.m4v,.ogv"></label>
+      <details data-keep="picture-time"><summary>指定时间补查</summary>
+        <label class="gw-field">指定一个视频时间点（秒，可选）<input class="gw-input" type="number" id="gw-picture-time" min="0" max="600" step="0.001" inputmode="decimal" value="${esc(material.pictureTime)}" placeholder="例如 12.5"></label>
+      </details>
+    </div>
+    <div class="gw-actions">${action("载入示例字幕", "sample-material")}${action("资料箱", "open-shelf")}</div>
   </div>`;
 }
 
@@ -103,18 +105,27 @@ function reviewEvidence(material) {
 }
 
 export function renderPictureText(rows) {
+  const tables = [];
+  const notes = [];
   const text = rows.map(row => row.text).join("\n");
-  return splitOcrText(text).map(block => {
-    if (block.type === "text") return `<p>${esc(block.text)}</p>`;
+  for (const block of splitOcrText(text)) {
+    if (block.type === "text") {
+      notes.push(`<p>${esc(block.text)}</p>`);
+      continue;
+    }
     const head = block.header.map(cell => `<th scope="col">${esc(cell)}</th>`).join("");
     const body = block.rows.map(row => `<tr>${row.map(cell =>
       cell ? `<td>${esc(cell)}</td>` : '<td aria-label="未识别"></td>'
     ).join("")}</tr>`).join("");
-    return `<table class="gw-picture-table" aria-label="画面识别表格">
+    tables.push(`<table class="gw-picture-table" aria-label="画面识别表格">
       <caption>${block.header.length} 列 · ${block.rows.length} 行</caption>
       <thead><tr>${head}</tr></thead><tbody>${body}</tbody>
-    </table>`;
-  }).join("");
+    </table>`);
+  }
+  if (!tables.length) return notes.join("");
+  return tables.join("") + (notes.length
+    ? '<details class="gw-picture-notes"><summary>同帧其余文字</summary>' + notes.join("") + '</details>'
+    : "");
 }
 
 function renderPicturePreview(material) {
@@ -123,18 +134,23 @@ function renderPicturePreview(material) {
     row=>Math.round(row.start * 1000));
   const choices = material.pictures.flatMap(picture=>{
     const rows = rowsByTime.get(Math.round(picture.start * 1000));
-    return rows?.length ? [{picture,rows}] : [];
+    if (!rows?.length) return [];
+    const blocks = splitOcrText(rows.map(row => row.text).join("\n"));
+    const cells = Math.max(0, ...blocks.filter(block => block.type === "table")
+      .map(block => block.header.length * block.rows.length));
+    return [{ picture,rows,cells }];
   });
   if (!choices.length) return "";
+  const table = choices.reduce((largest,choice) => choice.cells > (largest?.cells || 0) ? choice : largest, null);
   const selected = new Set(material.draft?.selected);
   const current = choices.find(choice=>choice.rows[0].line === material.pictureLine) ||
     choices.find(choice=>choice.rows.some(row=>row.line === material.point)) ||
     choices.find(choice=>choice.rows.some(row=>selected.has(row.line))) || choices[0];
   const line = current.rows[0].line;
   return `<section class="gw-review gw-keyframes" aria-label="关键帧预览">
-    <div class="gw-review-top"><strong>关键帧预览</strong><span class="gw-muted">${choices.length} 个画面</span></div>
+    <div class="gw-review-top"><strong>关键帧预览</strong>${table ? action("查看表格", "show-picture-table", table.rows[0].line, "gw-quiet") : `<span class="gw-muted">${choices.length} 个画面</span>`}</div>
     ${choices.length > 1 ? `<label class="gw-field">切换关键帧<select class="gw-input" id="gw-picture-choice">
-      ${choices.map(({rows})=>`<option value="${rows[0].line}"${choose(line === rows[0].line)}>${esc(rows[0].label)}</option>`).join("")}
+      ${choices.map(({rows,cells})=>`<option value="${rows[0].line}"${choose(line === rows[0].line)}>${esc(rows[0].label)}${cells ? " · 表格" : ""}</option>`).join("")}
     </select></label>` : ""}
     <figure class="gw-picture-proof" data-picture-proof>
       <img class="gw-source-image" alt="视频证据截图" src="${esc(current.picture.preview)}">

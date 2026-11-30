@@ -15,6 +15,8 @@ export function createWorkbenchView(root, state, getTree) {
   const announcement = root.querySelector("[data-announcement]");
   const storageAlert = root.querySelector("[data-workspace-alert]");
   let panelIdentity = "";
+  let panelMode = "";
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const panelMemory = new Map();
   const chart = createStarMap(root, width => planGraph(state, getTree(), width));
 
@@ -32,6 +34,8 @@ export function createWorkbenchView(root, state, getTree) {
         (control.dataset.mode === "browse" && ["directory", "taxonomy"].includes(state.mode)) ||
         (control.dataset.mode === "source" && state.mode === "shelf")));
     });
+    root.querySelector(".gw-quick [data-action='open-favorites']").setAttribute(
+      "aria-pressed",String(state.mode === "browse" && state.favoritesOnly));
     const lastViewed = state.workspace.events.findIndex(event => event.id === state.seenEventId);
     const eventCount = lastViewed < 0 ? state.workspace.events.length : lastViewed;
     const unread = root.querySelector("[data-unread]");
@@ -129,6 +133,14 @@ export function createWorkbenchView(root, state, getTree) {
       source: renderSource, shelf: renderShelf, activity: renderHistory,
     }[state.mode];
     panel.innerHTML = view(state, getTree());
+    // Open the heading along the same horizontal axis as the active instrument.
+    if (panelMode && panelMode !== state.mode && !reducedMotion.matches) {
+      panel.querySelector(":scope > h2, :scope > .gw-route-summary > h2")?.animate?.([
+        { clipPath:"inset(-.16em 55% -.16em 0)", transform:"translateX(-8px)" },
+        { clipPath:"inset(-.16em 0 -.16em 0)", transform:"translateX(0)" },
+      ], { duration:245, easing:"cubic-bezier(.16,1,.3,1)" });
+    }
+    panelMode = state.mode;
     if (!keep) {
       panel.scrollTop = 0;
       return;

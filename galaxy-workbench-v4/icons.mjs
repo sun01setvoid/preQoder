@@ -44,12 +44,25 @@ const drawings = {
   play: '<path d="M5 6a9 9 0 0 0 0 12m14-12a9 9 0 0 1 0 12" opacity=".4"/><path d="m9 6 8 6-8 6V6Z"/>',
 };
 
+const instrumentIcons = {
+  map: "galaxy-ring",
+  route: "compass-route",
+  extract: "lens-extract",
+  search: "spyglass-search",
+  import: "reliquary-import",
+  bookmark: "bookmark-star",
+  history: "hourglass-history",
+  export: "vault-export",
+};
+
 export function iconMarkup(name,accent='') {
   const model = celestialIcon(name);
-  if (isCelestialArtifact(model) || isArtifactSymbol(name)) {
-    // The classification editor retains explicit legacy ornaments and color previews.
-    // List-size renders use the 112px "-icon" variant, never the 256/480px original.
-    const key = name === "folder" && accent ? artifactImageKey(name, accent) + "-icon" : isCelestialArtifact(model) ? model + "-icon" : model + "-icon";
+  const instrument = Object.hasOwn(instrumentIcons,name) ? instrumentIcons[name] : "";
+  if (instrument || isCelestialArtifact(model) || isArtifactSymbol(name)) {
+    const asset = name === "folder" && accent ? artifactImageKey(name,accent) : instrument || model;
+    // Older classification and backup artifacts can have only the original image.
+    const thumbnail = asset + "-icon";
+    const key = Object.hasOwn(artifactVersions,thumbnail) ? thumbnail : asset;
     return `<img class="gw-icon gw-icon-3d" src="./assets/artifacts/${key}.png?v=${artifactVersions[key]||'initial'}" width="24" height="24" alt="" decoding="async" aria-hidden="true">`;
   }
   return `<svg class="gw-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${drawings[name] || drawings.document}</svg>`;
@@ -63,7 +76,7 @@ export function mountIcons(root) {
 
 const commands = {
   'open-taxonomy': 'classify', 'new-classification': 'add', 'open-new-classification': 'add', 'edit-classification': 'edit', 'open-classification-bulk': 'classify', 'save-classification': 'save', 'undo-classification-move': 'back', 'move-classified-assets': 'move', 
-  'open-directory': 'import', 'accept-directory': 'import',
+  'open-directory': 'import', 'accept-directory': 'import', 'favorite': 'bookmark',
   'example-task': 'route', 'plan-task': 'route', 'open-favorites': 'bookmark',
   'open-shelf': 'shelf', 'open-source': 'back', 'extract-material': 'extract',
   'source-for-step': 'extract', 'pick-for-step': 'search',

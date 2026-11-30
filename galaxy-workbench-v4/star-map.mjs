@@ -139,15 +139,6 @@ function pathBetween(from, to, route) {
   return `M ${from.x} ${from.y} Q ${(from.x + to.x) / 2} ${(from.y + to.y) / 2 - bend} ${to.x} ${to.y}`;
 }
 
-function showFallbackNote(stage) {
-  if (stage.querySelector(".gw-space-note")) return;
-  const note = document.createElement("p");
-  note.className = "gw-space-note";
-  note.setAttribute("role", "status");
-  note.textContent = "当前设备不支持 3D，已切换为平面星图";
-  stage.append(note);
-}
-
 export function createStarMap(root, layout) {
   const stage = root.querySelector(".gw-stage");
   const sky = stage.querySelector(".gw-sky");
@@ -160,7 +151,6 @@ export function createStarMap(root, layout) {
   let signature = "";
   let generation = 0;
   let previous = [];
-  let lastTiles = [];
   let raf = 0;
   let linkFrame = 0;
   let skySize = "";
@@ -171,29 +161,34 @@ export function createStarMap(root, layout) {
     space = createSpaceScene(stage);
     space.update(sceneOptions);
     space.setConnections?.(spaceConnections);
-  }).catch(() => { stage.dataset.space = "fallback"; showFallbackNote(stage); });
+  }).catch(() => { stage.dataset.space = "fallback"; });
 
-  // Arrow keys move between star-map nodes by their on-screen position,
-  // so keyboard users are not limited to Tab order.
+  // Read displayed marker positions when a direction key is pressed. During
+  // camera motion they can differ from the orbit's layout coordinates.
   marks.addEventListener("keydown", event => {
-    const direction = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[event.key];
-    if (!direction) return;
-    const button = event.target.closest(".gw-node");
-    const current = button && lastTiles.find(tile => tile.id === button.dataset.node);
-    if (!current) return;
-    let best = null, bestScore = Infinity;
-    for (const tile of lastTiles) {
-      if (tile.id === current.id) continue;
-      const dx = tile.x - current.x, dy = tile.y - current.y;
+    const direction = { ArrowUp:[0,-1], ArrowDown:[0,1], ArrowLeft:[-1,0], ArrowRight:[1,0] }[event.key];
+    const current = event.target.closest(".gw-node:not(.is-leaving)");
+    if (!direction || !current || event.altKey || event.ctrlKey || event.metaKey) return;
+    const center = button => {
+      const box = button.querySelector(".gw-node-marker").getBoundingClientRect();
+      return [box.left + box.width / 2,box.top + box.height / 2];
+    };
+    const [x,y] = center(current);
+    let best = null;
+    let bestScore = Infinity;
+    for (const button of marks.querySelectorAll(".gw-node:not(.is-leaving)")) {
+      if (button === current || button.disabled) continue;
+      const [left,top] = center(button);
+      const dx = left - x, dy = top - y;
       const along = dx * direction[0] + dy * direction[1];
       if (along <= 0) continue;
-      const perp = Math.abs(dx * direction[1] - dy * direction[0]);
-      const score = perp * 2 + along * .5;
-      if (score < bestScore) { bestScore = score; best = tile; }
+      const across = Math.abs(dx * direction[1] - dy * direction[0]);
+      const score = along + 2 * across;
+      if (score < bestScore) { bestScore = score; best = button; }
     }
     if (!best) return;
     event.preventDefault();
-    elements.get(best.id)?.button.focus({ preventScroll: true });
+    best.focus({ preventScroll:true });
   });
 
   function place(button, point) {
@@ -311,7 +306,6 @@ export function createStarMap(root, layout) {
     const current = ++generation;
     window.cancelAnimationFrame(raf);
     const present = tiles.map(tile => ({ ...tile, x: w * tile.point[0], y: topInset+plotHeight*tile.point[1] }));
-    lastTiles = present;
     const active = document.activeElement;
     const end = present[0];
     const priorFocus = previous.find(tile => tile.focus) || previous[0];
