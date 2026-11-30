@@ -12,7 +12,7 @@ export function indexLocations(workspace) {
   };
   const root = addNode(locationRoot, "全部来源", "archive");
   const directories = new Map(workspace.directories.map(directory => [directory.id, directory]));
-  const snapshot = { id: "location@snapshot", label: "E:/skills 快照", symbol: "folder" };
+  const snapshot = { id: "location@snapshot", label: "随附示例", symbol: "folder" };
   const materials = { id: "location@materials", label: "素材生成", symbol: "source" };
   for (const asset of workspace.assets) {
     const source = asset.source;

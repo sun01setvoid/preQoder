@@ -66,6 +66,10 @@ npm start
 
 使用 Python 3.11 或更新版本，在 `output/link-transcription/venv` 创建虚拟环境，用其中的 Python 执行 `-m pip install -r scripts/link-transcription-requirements.txt`。将 [Systran faster-whisper-base 模型](https://huggingface.co/Systran/faster-whisper-base/tree/ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66) 的 `config.json`、`model.bin`、`tokenizer.json` 和 `vocabulary.txt` 放入 `output/link-transcription/model`。也可用 `PREQODER_TRANSCRIPTION_PYTHON` 和 `PREQODER_TRANSCRIPTION_MODEL_DIR` 指定 Python 与模型的绝对路径。
 
+## 部署与隐私
+
+可构建独立的静态展示版，或以 Node.js 自托管支持真实链接读取的完整版。发布物使用专门编写的示例库，访客可在自己的浏览器导入 Skill、Prompt 和素材。见 [部署与数据边界](docs/deployment.md)。
+
 ## 开发与验证
 
 ```sh

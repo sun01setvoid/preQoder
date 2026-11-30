@@ -13,7 +13,9 @@
     "test:unit": "node scripts/test.mjs --unit",
     "test:browser": "node scripts/test.mjs --browser",
     "refresh": "node scripts/refresh-assets.mjs",
-    "check": "node scripts/check-release.mjs"
+    "check": "node scripts/check-release.mjs",
+    "build:site": "node scripts/build-site.mjs",
+    "test:site": "node scripts/test-showcase.mjs"
   },
   "devDependencies": {
     "playwright": "1.65.1"

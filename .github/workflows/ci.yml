@@ -1,7 +1,7 @@
 name: Verify preQoder
 on:
   push:
-    branches: [main]
+    branches: [main, 'codex/site-release']
   pull_request:
   workflow_dispatch:
 permissions:
@@ -27,3 +27,25 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run check
       - run: npm test
+
+  visitor-import:
+    name: Visitor import on ${{ matrix.os }} / ${{ matrix.browser }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            browser: chromium
+          - os: macos-latest
+            browser: webkit
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - run: npm run test:site -- --browser ${{ matrix.browser }}

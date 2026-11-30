@@ -3,6 +3,7 @@ import { request as requestHTTP } from "node:http";
 import { request as requestHTTPS } from "node:https";
 import { BlockList, isIP } from "node:net";
 import { promisify } from "node:util";
+import { hasLinkCredentials } from "../galaxy-workbench-v4/material-storage.mjs";
 import { brotliDecompress, gunzip, inflate } from "node:zlib";
 
 const MiB = 1024 * 1024;
@@ -177,7 +178,10 @@ async function readLinkDefault(url, {signal, mode}) {
   });
 }
 
-export function createLinkPreviewHandler(readLink = readLinkDefault) {
+export function createLinkPreviewHandler(readLink = readLinkDefault, { publicOrigin } = {}) {
+  const origin = publicOrigin ? new URL(publicOrigin) : null;
+  if (origin && (origin.protocol !== "https:" || origin.username || origin.password ||
+      origin.pathname !== "/" || origin.search || origin.hash)) throw new Error("PREQODER_PUBLIC_ORIGIN 必须是 HTTPS 站点源。");
   let active = 0;
   return async (req, res) => {
     const send = (status, value, headers = {}) => {
@@ -185,11 +189,12 @@ export function createLinkPreviewHandler(readLink = readLinkDefault) {
     };
     if (req.method !== "POST") return send(405, {error:"请以 POST 提交链接。"}, {Allow:"POST"});
     const host = req.headers.host ?? "";
-    if (!/^(127\.0\.0\.1|localhost|\[::1\])(?::\d{1,5})?$/i.test(host) ||
-        (req.headers.origin && req.headers.origin !== "http://" + host) ||
+    const acceptedHost = origin ? host === origin.host : /^(127\.0\.0\.1|localhost|\[::1\])(?::\d{1,5})?$/i.test(host);
+    const acceptedOrigin = origin?.origin || "http://" + host;
+    if (!acceptedHost || (req.headers.origin && req.headers.origin !== acceptedOrigin) ||
         ["cross-site","same-site"].includes(req.headers["sec-fetch-site"])) {
       req.resume();
-      return send(403, {error:"请从本机银河工作台读取链接。"});
+      return send(403, {error:"请从当前银河工作台地址读取链接。"});
     }
     if (!/^application\/json(?:\s*;|$)/i.test(req.headers["content-type"] || "")) {
       req.resume();
@@ -211,6 +216,7 @@ export function createLinkPreviewHandler(readLink = readLinkDefault) {
         throw new LinkReadError("链接请求格式无效。",400);
       }
       const url = publicSourceURL(payload?.url);
+      if (hasLinkCredentials(url)) throw new LinkReadError("请分享不带访问凭证的公开链接。",400);
       const mode = payload?.mode === "picture" ? "picture" : undefined;
       const result = await readLink(url, {signal, mode});
       signal.throwIfAborted();

@@ -15,6 +15,7 @@ import {
 } from "./workspace.mjs";
 import { indexTree } from "./star-map.mjs";
 import { createWorkbenchView } from "./workbench-view.mjs";
+import { showcaseLink } from "./release-profile.mjs";
 
 const root = document.getElementById("galaxy-workbench");
 mountIcons(root);
@@ -433,7 +434,7 @@ const handlers = {
   },
   "copy-path": id => {
     const asset = tree.assets.get(id);
-    if (asset) copy((asset.source.type === "snapshot" ? "E:/skills/" : "") + asset.source.path);
+    if (asset) copy(asset.source.path);
   },
   "download-asset": id => {
     const asset = tree.assets.get(id);
@@ -522,6 +523,11 @@ const handlers = {
   "open-shelf": () => activate("shelf"),
   "open-material": (id, button) => loadMaterial(id, Number(button.dataset.line), button.dataset.evidenceStep),
   "sample-material": loadDemo,
+  "sample-link": () => {
+    resetInput();
+    editInput(showcaseLink);
+    analyzeInput();
+  },
   "reset-material": resetInput,
   "extract-material": analyzeInput,
   "read-link": readLink,

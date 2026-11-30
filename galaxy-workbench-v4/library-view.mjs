@@ -118,7 +118,7 @@ export function renderDirectory(state, tree) {
   const options = state.workspace.directories.map(entry =>
     `<option value="${esc(entry.id)}"${choose(form.directoryId === entry.id)}>${esc(entry.label)} · ${entry.kind}</option>`).join("");
   const classes = classificationOptions(state.workspace, form.group || "imports");
-  const top = heading("导入目录", "选文件夹后预览，确认的项目才进入个人库。", "目录来源") +
+  const top = heading("导入目录", "选取自己的 Skill 或 Prompt 文件夹。确认后保存在当前浏览器。", "目录来源") +
     `<div class="gw-panel-content">
       <label class="gw-field">导入到<select id="gw-directory-source" class="gw-input"><option value="">新建来源</option>${options}</select></label>
       <label class="gw-field">目录内容<select id="gw-folder-kind" class="gw-input"${prior ? " disabled" : ""}>

@@ -1,3 +1,5 @@
+import { hasLinkCredentials } from "./material-storage.mjs";
+import { siteProfile, showcaseLink } from "./release-profile.mjs";
 import { normalize, parseAssetFile } from "./library.mjs";
 import { materialURL } from "./material-storage.mjs";
 import { composeDraft, hasSubstantiveStep, inspectMaterial } from "./materials.mjs";
@@ -371,8 +373,17 @@ export function selectOcrReviewFrames(source, scan) {
 }
 
 async function readLink(url, signal, mode) {
+  const target = new URL(url);
+  if (hasLinkCredentials(target)) throw new Error("这个地址可能含有访问凭证。请分享不带凭证的公开链接。");
+  if (siteProfile === "demo") {
+    if (target.href !== showcaseLink || mode) throw new Error("展示站可试用示例链接。请选取本机文件或粘贴原文，也可保存链接待补。");
+    const sample = await fetch(showcaseLink, { signal });
+    if (!sample.ok) throw new Error("示例材料暂时不可用。");
+    return Response.json({url:showcaseLink,platform:"展示样本",type:"web",evidence:"article",
+      title:"会议纪要行动项",author:"",notice:"这是随站点发布的示例正文。",text:await sample.text()});
+  }
   const reply = await fetch("/api/link-preview", {
-    method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({url,...(mode ? {mode} : {})}), signal,
+    method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({url:target.href,...(mode ? {mode} : {})}), signal,
   });
   if (!reply.ok) {
     const result = await reply.json().catch(()=>null);

@@ -1,3 +1,4 @@
+import { siteProfile } from "./release-profile.mjs";
 import { classificationOptions } from "./taxonomy-view.mjs";
 import { linkEvidenceLabels } from "./link-material.mjs";
 import { splitOcrText } from "./ocr-layout.mjs";
@@ -48,15 +49,17 @@ export function renderReferences(state, references, scope, stepId = "") {
 
 function sourceInput(state) {
   const material = state.material;
+  const demonstration = siteProfile === "demo";
   return `<div class="gw-panel-content">
     ${material.parent ? `<p class="gw-notice">补充原文 · ${esc(material.parent.name)} ${sourceLink(material.parent.url)}
       ${action("读取原链接", "read-link", material.parent.url, "gw-secondary", Boolean(material.reading))}</p>` :
       sourceLink(material.sourceUrl)}
-    <label class="gw-field">${material.name ? esc(material.name) : "材料文本或链接"}<textarea class="gw-input" id="gw-material" rows="5" maxlength="131072" spellcheck="false" placeholder="粘贴网页、B 站或抖音链接，也可以粘贴正文或字幕"${material.locked ? " readonly" : ""}>${esc(material.input)}</textarea></label>
+    <label class="gw-field">${material.name ? esc(material.name) : "材料文本或链接"}<textarea class="gw-input" id="gw-material" rows="5" maxlength="131072" spellcheck="false" placeholder="${demonstration ? "粘贴正文或字幕，或载入示例链接" : "粘贴网页、B 站或抖音链接，也可以粘贴正文或字幕"}"${material.locked ? " readonly" : ""}>${esc(material.input)}</textarea></label>
     ${material.reading ? `<p class="gw-muted" data-material-reading role="status">${esc(material.reading)}</p>` : ""}
     <div class="gw-actions">${action("提取草稿", "extract-material", "", "gw-primary", Boolean(material.reading))}
       ${material.reading ? action("取消读取", "cancel-link-reading", "", "gw-quiet") : ""}
       ${material.locked ? action(material.linkPreview ? "读取另一个链接或素材" : "清空并粘贴文本", "reset-material", "", "gw-quiet") : ""}</div>
+    <p class="gw-muted">${demonstration ? "展示版支持本机材料与示例链接。导入的内容保存在当前浏览器。" : "文件与草稿保存在当前浏览器。读取链接时服务仅接收你选中的网址。"}</p>
     <div class="gw-source-files">
       <label class="gw-field">选取文本、字幕、PDF 或图片<input class="gw-input" data-file="material" type="file" accept="${materialExtensions}"></label>
       <label class="gw-field">选取视频识别画面<input class="gw-input" data-file="video-ocr" type="file" accept="video/*,.mp4,.webm,.mov,.m4v,.ogv"></label>
@@ -64,7 +67,7 @@ function sourceInput(state) {
         <label class="gw-field">指定一个视频时间点（秒，可选）<input class="gw-input" type="number" id="gw-picture-time" min="0" max="600" step="0.001" inputmode="decimal" value="${esc(material.pictureTime)}" placeholder="例如 12.5"></label>
       </details>
     </div>
-    <div class="gw-actions">${action("载入示例字幕", "sample-material")}${action("资料箱", "open-shelf")}</div>
+    <div class="gw-actions">${demonstration ? action("试用示例链接", "sample-link") : ""}${action("载入示例字幕", "sample-material")}${action("资料箱", "open-shelf")}</div>
   </div>`;
 }
 

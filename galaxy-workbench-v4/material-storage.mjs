@@ -29,6 +29,15 @@ export function materialURL(value) {
   }
 }
 
+const credentialKeys = new Set(["apikey","accesstoken","accesskey","accesskeyid","authtoken","authorization",
+  "bearer","clientsecret","credential","jwt","password","privatekey","refreshtoken","session","sessionid",
+  "signature","sig","token","xamzcredential","xamzsecuritytoken","xamzsignature","xgoogcredential","xgoogsignature"]);
+
+export function hasLinkCredentials(url) {
+  return Boolean(url.username || url.password || [...url.searchParams.keys()].some(key=>
+    credentialKeys.has(key.toLowerCase().replace(/[-_]/g,""))));
+}
+
 function materialBytes(material) {
   return encoder.encode(material.text).length + encoder.encode(material.url || "").length +
     encoder.encode(material.sourceInfo?.originalUrl || "").length + (material.preview?.length || 0) +
